@@ -1,0 +1,197 @@
+<Window x:Class="P2PChat.Views.LoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NexTalk - 登录"
+        Width="420" Height="760"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        Background="{StaticResource Brush.BgDeep}">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="36"
+                      ResizeBorderThickness="0"
+                      CornerRadius="0"
+                      GlassFrameThickness="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <!-- 深色外框（自绘标题栏 + 内容） -->
+    <Border x:Name="WindowOuterBorder" Background="{StaticResource Brush.BgDeep}"
+            BorderBrush="{StaticResource Brush.Border}" BorderThickness="1">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="36" />   <!-- 自绘标题栏 -->
+            <RowDefinition Height="*" />    <!-- 内容区 -->
+        </Grid.RowDefinitions>
+
+        <!-- ==================== 自绘标题栏（黑色 + 白色关闭按钮） ==================== -->
+        <Border x:Name="TitleBar" Grid.Row="0" Background="{StaticResource Brush.BgTitleBar}"
+                WindowChrome.IsHitTestVisibleInChrome="True"
+                MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+            <Grid>
+                <!-- 标题文字 -->
+                <TextBlock Text="NexTalk" FontSize="13"
+                           Foreground="{StaticResource Brush.TextSecondary}"
+                           VerticalAlignment="Center" Margin="14,0,0,0"
+                           IsHitTestVisible="False" />
+
+                <!-- 右上角：关闭按钮（登录窗口不可最小化/最大化，仅保留关闭） -->
+                <Button x:Name="CloseBtn" Style="{StaticResource WindowCloseButton}"
+                        WindowChrome.IsHitTestVisibleInChrome="True"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        ToolTip="关闭" Click="CloseButton_Click">
+                    <TextBlock Text="✕" FontSize="13" Foreground="White" />
+                </Button>
+            </Grid>
+        </Border>
+
+    <!--
+        布局说明：
+        采用 Grid 行布局，将「品牌区」与「表单区」分隔为上下两行，
+        二者互不重叠，避免注册表单内容较多时与顶部 Logo/标题发生叠压。
+    -->
+    <Grid Grid.Row="1">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />   <!-- 顶部品牌区 -->
+            <RowDefinition Height="*" />      <!-- 表单区（占据剩余空间） -->
+        </Grid.RowDefinitions>
+
+        <!-- ==================== 顶部品牌区（独立一行） ==================== -->
+        <StackPanel Grid.Row="0" Margin="0,36,0,8" HorizontalAlignment="Center">
+            <!-- Logo：NexTalk 气泡图标（透明背景，无白边） -->
+            <Image x:Name="LogoImage"
+                   Width="72" Height="72"
+                   HorizontalAlignment="Center"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+            <TextBlock Text="NexTalk" FontSize="20" FontWeight="SemiBold"
+                       Foreground="{StaticResource Brush.TextPrimary}"
+                       HorizontalAlignment="Center" Margin="0,12,0,0" />
+        </StackPanel>
+
+        <!-- ==================== 表单区（独立一行，垂直居中） ==================== -->
+        <Grid Grid.Row="1">
+            <!-- 登录表单 -->
+            <StackPanel x:Name="LoginPanel" VerticalAlignment="Center" Margin="48,0">
+                <TextBlock Text="昵称" FontSize="13" Foreground="{StaticResource Brush.TextSecondary}" Margin="0,0,0,6" />
+                <TextBox x:Name="LoginUsername" Style="{StaticResource DarkTextBox}" Height="40" />
+
+                <TextBlock Text="密码" FontSize="13" Foreground="{StaticResource Brush.TextSecondary}" Margin="0,16,0,6" />
+                <PasswordBox x:Name="LoginPassword" Style="{StaticResource DarkPasswordBox}" Height="40" />
+
+                <TextBlock x:Name="LoginErrorText" Foreground="{StaticResource Brush.Danger}"
+                           FontSize="12" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+
+                <Button x:Name="LoginButton" Content="登 录" Style="{StaticResource PrimaryButton}"
+                        Height="44" Margin="0,20,0,0" Click="LoginButton_Click" />
+
+                <TextBlock HorizontalAlignment="Center" Margin="0,18,0,0">
+                    <Run Text="还没有账号？" Foreground="{StaticResource Brush.TextMuted}" />
+                    <Run Text="立即注册" Foreground="{StaticResource Brush.Accent}" Cursor="Hand"
+                         MouseLeftButtonDown="GoRegister_Click" />
+                </TextBlock>
+            </StackPanel>
+
+            <!-- 注册表单 -->
+            <StackPanel x:Name="RegisterPanel" VerticalAlignment="Center" Margin="48,0" Visibility="Collapsed">
+                <TextBlock Text="昵称" FontSize="13" Foreground="{StaticResource Brush.TextSecondary}" Margin="0,0,0,6" />
+                <!-- 昵称输入框外层圆角边框：昵称重复时变红色描边 -->
+                <Border x:Name="RegNicknameBorder" CornerRadius="8"
+                        BorderBrush="Transparent" BorderThickness="2">
+                    <TextBox x:Name="RegNickname" Style="{StaticResource DarkTextBox}" Height="38"
+                             TextChanged="RegNickname_TextChanged" />
+                </Border>
+                <!-- 昵称重复错误提示（紧跟昵称框下方的红色小字） -->
+                <TextBlock x:Name="RegNicknameErrorText" Text="此昵称已经被注册"
+                           Foreground="{StaticResource Brush.Danger}" FontSize="12"
+                           Margin="0,4,0,0" Visibility="Collapsed" />
+
+                <TextBlock Text="密码" FontSize="13" Foreground="{StaticResource Brush.TextSecondary}" Margin="0,12,0,6" />
+                <!-- 密码输入框外层圆角边框：格式错误时变红色描边（其余字段保持不变） -->
+                <Border x:Name="RegPasswordBorder" CornerRadius="8"
+                        BorderBrush="Transparent" BorderThickness="2">
+                    <Grid>
+                        <PasswordBox x:Name="RegPassword" Style="{StaticResource DarkPasswordBox}" Height="38"
+                                     PasswordChanged="RegPassword_PasswordChanged" />
+                        <!-- 占位提示：仅当密码为空时显示，用户开始输入后消失 -->
+                        <TextBlock x:Name="RegPasswordPlaceholder"
+                                   Text="8-12位，数字、字母、特殊字符至少包含两种"
+                                   FontSize="12"
+                                   Foreground="{StaticResource Brush.TextMuted}"
+                                   Opacity="0.6"
+                                   Margin="13,0,0,0"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False" />
+                    </Grid>
+                </Border>
+                <!-- 密码格式错误提示（紧跟密码框下方的红色小字） -->
+                <TextBlock x:Name="RegPasswordErrorText" Text="请检查密码格式"
+                           Foreground="{StaticResource Brush.Danger}" FontSize="12"
+                           Margin="0,4,0,0" Visibility="Collapsed" />
+
+                <TextBlock Text="确认密码" FontSize="13" Foreground="{StaticResource Brush.TextSecondary}" Margin="0,12,0,6" />
+                <PasswordBox x:Name="RegPassword2" Style="{StaticResource DarkPasswordBox}" Height="38" />
+
+                <TextBlock Text="邮箱" FontSize="13" Foreground="{StaticResource Brush.TextSecondary}" Margin="0,12,0,6" />
+                <TextBox x:Name="RegEmail" Style="{StaticResource DarkTextBox}" Height="38" />
+
+                <TextBlock Text="验证码" FontSize="13" Foreground="{StaticResource Brush.TextSecondary}" Margin="0,12,0,6" />
+                <!-- 验证码输入框：内部右侧蓝色「获取验证码」文字 -->
+                <Border CornerRadius="8" BorderBrush="{StaticResource Brush.Border}" BorderThickness="1"
+                        Background="{StaticResource Brush.BgPanel}">
+                    <Grid>
+                        <TextBox x:Name="RegCode" Background="Transparent" BorderThickness="0"
+                                 FontSize="14" Foreground="{StaticResource Brush.TextPrimary}"
+                                 CaretBrush="{StaticResource Brush.Accent}"
+                                 SelectionBrush="{StaticResource Brush.Accent}"
+                                 VerticalContentAlignment="Center" Height="38" Padding="12,0,96,0"
+                                 MaxLength="6" />
+                        <Button x:Name="GetCodeText"
+                                Background="Transparent" BorderThickness="0"
+                                HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Margin="0,0,4,0" Cursor="Hand"
+                                Focusable="False"
+                                Click="GetCodeText_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </ControlTemplate>
+                            </Button.Template>
+                            <TextBlock x:Name="GetCodeTextLabel" Text="获取验证码" FontSize="13"
+                                       Foreground="{StaticResource Brush.Accent}" />
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <TextBlock x:Name="RegisterErrorText" Foreground="{StaticResource Brush.Danger}"
+                           FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+
+                <Button x:Name="RegisterButton" Content="注 册" Style="{StaticResource PrimaryButton}"
+                        Height="42" Margin="0,16,0,0" Click="RegisterButton_Click" />
+
+                <TextBlock HorizontalAlignment="Center" Margin="0,14,0,0">
+                    <Run Text="已有账号？" Foreground="{StaticResource Brush.TextMuted}" />
+                    <Run Text="返回登录" Foreground="{StaticResource Brush.Accent}" Cursor="Hand"
+                         MouseLeftButtonDown="GoLogin_Click" />
+                </TextBlock>
+            </StackPanel>
+        </Grid>
+
+        <!-- ==================== 底部 Toast 提示（注册成功等） ==================== -->
+        <Border x:Name="ToastBorder"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                Margin="0,0,0,40"
+                Background="#DD1C1E23"
+                BorderBrush="{StaticResource Brush.Border}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16,9"
+                Panel.ZIndex="1000"
+                Opacity="0"
+                Visibility="Collapsed">
+            <TextBlock x:Name="ToastText" FontSize="13"
+                       Foreground="{StaticResource Brush.TextPrimary}" />
+        </Border>
+        </Grid>
+    </Grid>
+    </Border>
+</Window>

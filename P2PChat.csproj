@@ -1,0 +1,32 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>P2PChat</AssemblyName>
+    <RootNamespace>P2PChat</RootNamespace>
+    <!-- 应用图标（编译进 exe，显示在文件资源管理器/任务栏/快捷方式） -->
+    <ApplicationIcon>NexTalk.ico</ApplicationIcon>
+    <!-- 应用标题（显示在窗口和任务栏） -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- MySQL 官方数据驱动（支持 .NET） -->
+    <PackageReference Include="MySql.Data" Version="9.2.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 应用图标：作为 Resource 嵌入，供窗口/界面加载 -->
+    <Resource Include="NexTalk.ico" />
+    <!-- 登录/注册界面 Logo 图片：复制到输出目录，用相对路径加载 -->
+    <Content Include="NexTalk_transparent.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

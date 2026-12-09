@@ -1,0 +1,234 @@
+using System.Windows;
+using P2PChat.Data;
+using P2PChat.Helpers;
+using P2PChat.Models;
+
+namespace P2PChat.Views;
+
+/// <summary>
+/// 设置窗口（微信式两列布局）：
+///   左侧 = 菜单栏（账号）；
+///   右侧 = 账号信息（头像可换、昵称/识别码可修改、账号只读）。
+/// 昵称与识别码的修改通过弹窗（PromptDialog）即时保存。
+/// </summary>
+public partial class SettingsWindow : Window
+{
+    private readonly User _user;
+    private string? _newAvatarPath;   // 本次会话新选择的头像路径
+    private bool _hasChanges;         // 是否有任何变更（用于关闭时通知主窗口刷新）
+
+    /// <summary>账号是否已注销（注销成功后由主窗口据此退出到登录界面）。</summary>
+    public bool WasAccountDeleted { get; private set; }
+
+    public SettingsWindow(User user)
+    {
+        InitializeComponent();
+        _user = user;
+
+        // 回填账号信息
+        AccountText.Text = user.Nickname ?? user.Username;   // 昵称行显示昵称
+        UserCodeText.Text = user.UserCode ?? "";
+        EmailText.Text = MaskEmail(user.Email);               // 绑定邮箱脱敏显示
+
+        // 头像区右侧的大昵称
+        NicknameText.Text = user.DisplayName;
+
+        // 显示当前头像
+        RefreshAvatar(user.AvatarPath, user.DisplayName);
+    }
+
+    /// <summary>
+    /// 邮箱脱敏：保留前两位 + 中间等长星号 + 后缀 .com。
+    /// 例：2022281400@qq.com → 20**********.com
+    /// </summary>
+    private static string MaskEmail(string? email)
+    {
+        if (string.IsNullOrEmpty(email)) return "未绑定";
+
+        int dotIndex = email.LastIndexOf('.');
+        if (email.Length <= 2 || dotIndex < 0)
+            return email;
+
+        // 前两位 + 中间等长星号 + 最后 ".com"
+        string prefix = email[..2];
+        string suffix = email[dotIndex..];   // 含点，如 ".com"
+        int hiddenLen = email.Length - 2 - (email.Length - dotIndex);
+        if (hiddenLen < 0) hiddenLen = 0;
+        return prefix + new string('*', hiddenLen) + suffix;
+    }
+
+    /// <summary>拖动标题栏移动窗口（无边框窗口需手动实现拖拽）。</summary>
+    private void TitleBar_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == System.Windows.Input.MouseButtonState.Pressed)
+        {
+            try { DragMove(); }
+            catch { /* 偶发异常忽略 */ }
+        }
+    }
+
+    /// <summary>点击头像：打开文件选择框更换头像（即时保存）。</summary>
+    private void AvatarButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择头像图片",
+            Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif|所有文件 (*.*)|*.*"
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        _newAvatarPath = dialog.FileName;
+        RefreshAvatar(_newAvatarPath, _user.DisplayName);
+    }
+
+    /// <summary>点击「修改昵称」：弹出输入框，保存新昵称。</summary>
+    private void EditNickname_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var dlg = new PromptDialog(
+            "修改昵称",
+            "请输入新的昵称",
+            _user.Nickname ?? _user.Username,
+            validator: value =>
+            {
+                if (string.IsNullOrWhiteSpace(value)) return "昵称不能为空";
+                if (value.Length < 3) return "昵称至少 3 个字符";
+                // 昵称即账号，需唯一（排除自己）
+                if (value != _user.Username && Database.UsernameExists(value))
+                    return "此昵称已经被注册";
+                return null;
+            });
+        dlg.Owner = this;
+        if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.Result))
+        {
+            string newNickname = dlg.Result!;
+            Database.UpdateNickname(_user.Id, newNickname);
+            _user.Nickname = newNickname;
+            _hasChanges = true;
+
+            // 刷新界面显示
+            AccountText.Text = newNickname;
+            NicknameText.Text = newNickname;
+        }
+    }
+
+    /// <summary>点击「修改识别码」：弹出输入框（带 @ 前缀），保存新识别码。</summary>
+    private void EditUserCode_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        string currentBody = (_user.UserCode ?? "").TrimStart('@');
+
+        var dlg = new PromptDialog(
+            "修改识别码",
+            "请输入 8~12 位数字或大小写字母",
+            currentBody,
+            prefix: "@",
+            validator: value =>
+            {
+                if (string.IsNullOrEmpty(value)) return "识别码不能为空";
+                if (value.Length < 8 || value.Length > 12) return "识别码需为 8~12 位";
+                if (!value.All(char.IsLetterOrDigit)) return "识别码只能包含数字和大小写字母";
+                if (Database.UserCodeExistsForOther(_user.Id, "@" + value))
+                    return "该识别码已被他人使用";
+                return null;
+            });
+        dlg.Owner = this;
+        if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.Result))
+        {
+            string newCode = "@" + dlg.Result!;
+            Database.UpdateUserCode(_user.Id, newCode);
+            _user.UserCode = newCode;
+            _hasChanges = true;
+
+            UserCodeText.Text = newCode;
+        }
+    }
+
+    /// <summary>点击「修改密码」：需先用绑定邮箱验证码验证身份，验证通过后修改密码。</summary>
+    private void EditPassword_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        string? email = _user.Email;
+        if (string.IsNullOrEmpty(email))
+        {
+            // 未绑定邮箱：无法验证身份
+            System.Windows.MessageBox.Show("尚未绑定邮箱，无法修改密码", "提示",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var dlg = new ChangePasswordDialog(email) { Owner = this };
+        if (dlg.ShowDialog() == true && !string.IsNullOrEmpty(dlg.NewPassword))
+        {
+            string hash = PasswordHasher.Hash(dlg.NewPassword!);
+            Database.UpdatePassword(_user.Id, hash);
+            _hasChanges = true;   // 密码变更，关闭时通知主窗口（可不刷新，但标记变更）
+
+            System.Windows.MessageBox.Show("密码修改成功", "提示",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    /// <summary>点击「修改邮箱」：输入新邮箱并验证码验证后绑定新邮箱。</summary>
+    private void EditEmail_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var dlg = new ChangeEmailDialog { Owner = this };
+        if (dlg.ShowDialog() == true && !string.IsNullOrEmpty(dlg.NewEmail))
+        {
+            Database.UpdateEmail(_user.Id, dlg.NewEmail!);
+            _user.Email = dlg.NewEmail;
+            _hasChanges = true;
+
+            // 刷新脱敏显示
+            EmailText.Text = MaskEmail(dlg.NewEmail);
+        }
+    }
+
+    /// <summary>刷新头像显示：有路径则显示图片，否则显示首字母。</summary>
+    private void RefreshAvatar(string? avatarPath, string displayName)
+    {
+        var img = AvatarHelper.LoadAvatar(avatarPath);
+        if (img != null)
+        {
+            AvatarImage.Source = img;
+            AvatarImage.Visibility = Visibility.Visible;
+            AvatarInitial.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            AvatarImage.Source = null;
+            AvatarImage.Visibility = Visibility.Collapsed;
+            AvatarInitial.Text = string.IsNullOrEmpty(displayName) ? "?" : displayName[..1].ToUpperInvariant();
+            AvatarInitial.Visibility = Visibility.Visible;
+        }
+    }
+
+    /// <summary>关闭按钮 / 取消：若有头像变更则先保存，再返回是否变更。</summary>
+    private void CancelButton_Click(object sender, RoutedEventArgs e)
+    {
+        // 头像变更：点关闭时统一保存（昵称/识别码已在弹窗内即时保存）
+        if (_newAvatarPath != null)
+        {
+            string savedPath = AvatarHelper.SaveAvatar(_user.Id, _newAvatarPath);
+            Database.UpdateAvatar(_user.Id, savedPath);
+            _user.AvatarPath = savedPath;
+            _hasChanges = true;
+        }
+
+        DialogResult = _hasChanges;   // 有变更返回 true，主窗口据此刷新
+        Close();
+    }
+
+    /// <summary>点击「注销账号」：弹出确认框，确认后删除账号并关闭设置窗口。</summary>
+    private void DeleteAccount_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new DeleteAccountDialog { Owner = this };
+        if (dialog.ShowDialog() != true) return;   // 选「否」或关闭 → 不注销
+
+        // 确认注销：删除账号全部数据（级联清理好友/消息/申请/配置）
+        Database.DeleteUser(_user.Id);
+
+        WasAccountDeleted = true;
+
+        // 关闭设置窗口，返回结果让主窗口退出到登录界面
+        DialogResult = true;
+        Close();
+    }
+}
