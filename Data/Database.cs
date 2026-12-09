@@ -338,7 +338,7 @@ public class Database
     public static List<Friend> GetFriends(int userId)
     {
         const string sql = @"
-            SELECT f.friend_id, f.friend_remark, u.username, u.nickname, u.user_code, u.avatar_path
+            SELECT f.friend_id, u.username, u.nickname, u.user_code, u.avatar_path
             FROM friends f
             JOIN users u ON u.id = f.friend_id
             WHERE f.user_id = @uid
@@ -356,7 +356,6 @@ public class Database
             result.Add(new Friend
             {
                 UserId = reader.GetInt32("friend_id"),
-                Remark = reader.IsDBNull(reader.GetOrdinal("friend_remark")) ? null : reader.GetString("friend_remark"),
                 Username = reader.GetString("username"),
                 Nickname = reader.IsDBNull(reader.GetOrdinal("nickname")) ? null : reader.GetString("nickname"),
                 UserCode = reader.IsDBNull(reader.GetOrdinal("user_code")) ? null : reader.GetString("user_code"),
@@ -686,51 +685,6 @@ public class Database
         using var cmd = new MySqlCommand(sql, conn);
         cmd.Parameters.AddWithValue("@a", userA);
         cmd.Parameters.AddWithValue("@b", userB);
-        cmd.ExecuteNonQuery();
-    }
-
-    // ======================= 配置相关 =======================
-
-    /// <summary>读取用户配置；若不存在则返回默认配置。</summary>
-    public static UserSettings GetSettings(int userId)
-    {
-        const string sql = "SELECT theme, auto_login, receive_notify FROM settings WHERE user_id = @uid;";
-        using var conn = CreateConnection();
-        conn.Open();
-        using var cmd = new MySqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("@uid", userId);
-
-        using var reader = cmd.ExecuteReader();
-        if (reader.Read())
-        {
-            return new UserSettings
-            {
-                UserId = userId,
-                Theme = reader.GetString("theme"),
-                AutoLogin = reader.GetBoolean("auto_login"),
-                ReceiveNotify = reader.GetBoolean("receive_notify")
-            };
-        }
-        // 无记录时返回默认值
-        return new UserSettings { UserId = userId };
-    }
-
-    /// <summary>保存用户配置（存在则更新，不存在则插入）。</summary>
-    public static void SaveSettings(UserSettings s)
-    {
-        const string sql = @"
-            INSERT INTO settings (user_id, theme, auto_login, receive_notify)
-            VALUES (@uid, @theme, @auto, @notify)
-            ON DUPLICATE KEY UPDATE
-                theme = @theme, auto_login = @auto, receive_notify = @notify;";
-
-        using var conn = CreateConnection();
-        conn.Open();
-        using var cmd = new MySqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("@uid", s.UserId);
-        cmd.Parameters.AddWithValue("@theme", s.Theme);
-        cmd.Parameters.AddWithValue("@auto", s.AutoLogin);
-        cmd.Parameters.AddWithValue("@notify", s.ReceiveNotify);
         cmd.ExecuteNonQuery();
     }
 }

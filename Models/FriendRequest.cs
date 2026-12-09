@@ -34,9 +34,6 @@ public class FriendRequest
 
     /// <summary>申请人显示名称</summary>
     public string FromDisplayName => string.IsNullOrWhiteSpace(FromNickname) ? FromUsername : FromNickname;
-
-    /// <summary>是否为待处理状态</summary>
-    public bool IsPending => Status == "pending";
 }
 
 /// <summary>好友申请状态常量。</summary>

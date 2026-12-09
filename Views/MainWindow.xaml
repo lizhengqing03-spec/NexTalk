@@ -292,9 +292,11 @@
                         <RowDefinition Height="Auto" />   <!-- 底部：输入区 -->
                     </Grid.RowDefinitions>
 
-                    <!-- 顶部：当前聊天对象（未选中好友时隐藏） -->
-                    <Border x:Name="ChatHeaderPanel" Grid.Row="0" Background="{StaticResource Brush.BgPanel}"
-                            Padding="20,14"
+                    <!-- 顶部：当前聊天对象（未选中好友时隐藏）。背景与聊天区一致，底部用一条细线分割 -->
+                    <Border x:Name="ChatHeaderPanel" Grid.Row="0" Background="{StaticResource Brush.BgDeep}"
+                            BorderBrush="{StaticResource Brush.BgPanel}"
+                            BorderThickness="0,0,0,1"
+                            Padding="20,14,20,8"
                             Visibility="Collapsed">
                         <StackPanel>
                             <TextBlock x:Name="ChatTitleText" FontSize="16" FontWeight="SemiBold"

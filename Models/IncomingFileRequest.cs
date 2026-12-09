@@ -30,9 +30,6 @@ public class IncomingFileRequest
     /// <summary>发送方 IP（接收方用于建立接收连接）</summary>
     public string SenderIp { get; set; } = string.Empty;
 
-    /// <summary>发送方文件监听端口</summary>
-    public int SenderPort { get; set; }
-
     /// <summary>发送方显示名（昵称优先）</summary>
     public string SenderDisplayName => string.IsNullOrWhiteSpace(SenderNickname) ? SenderName : SenderNickname;
 }

@@ -9,9 +9,6 @@ public class Friend
     /// <summary>好友的用户 ID</summary>
     public int UserId { get; set; }
 
-    /// <summary>好友备注名</summary>
-    public string? Remark { get; set; }
-
     /// <summary>好友用户名</summary>
     public string Username { get; set; } = string.Empty;
 

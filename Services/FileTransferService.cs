@@ -49,28 +49,16 @@ public class FileTransferService : IDisposable
     /// <summary>当前监听端口（登录后可用）</summary>
     public int ListenPort => _listenPort;
 
-    /// <summary>待发送的文件数量（供界面显示）</summary>
-    public int PendingCount { get { lock (_pendingLock) return _pendingFiles.Count; } }
-
     // ======================= 事件 =======================
-
-    /// <summary>接收进度（transferId、已接收字节、总字节）</summary>
-    public event Action<string, long, long>? ReceiveProgress;
 
     /// <summary>接收完成（请求信息、保存路径）</summary>
     public event Action<IncomingFileRequest, string>? FileReceived;
-
-    /// <summary>发送进度（transferId、已发送字节、总字节）</summary>
-    public event Action<string, long, long>? SendProgress;
 
     /// <summary>发送完成（transferId）</summary>
     public event Action<string>? FileSent;
 
     /// <summary>发送被对方拒绝（transferId）</summary>
     public event Action<string>? FileDeclined;
-
-    /// <summary>一个待发文件已暂存（离线发送时触发，参数：文件名）</summary>
-    public event Action<string>? FileQueued;
 
     /// <summary>一个待发文件已完成补发（参数：文件名）</summary>
     public event Action<string>? PendingFileFlushed;
@@ -113,8 +101,6 @@ public class FileTransferService : IDisposable
         _cts?.Cancel();
         try { _listener?.Stop(); } catch { }
     }
-
-    public int GetListenPort() => _listenPort;
 
     // ======================= 监听 =======================
 
@@ -209,7 +195,6 @@ public class FileTransferService : IDisposable
     /// <summary>接收数据到保存路径。</summary>
     private async Task ReceiveDataAsync(NetworkStream stream, IncomingFileRequest request, string savePath)
     {
-        long received = 0;
         bool hashOk = false;
 
         using (var fs = new FileStream(savePath, FileMode.Create, FileAccess.Write))
@@ -224,9 +209,7 @@ public class FileTransferService : IDisposable
                 {
                     byte[] data = Convert.FromBase64String(packet.ChunkData ?? string.Empty);
                     await fs.WriteAsync(data, 0, data.Length);
-                    received += data.Length;
                     md5.TransformBlock(data, 0, data.Length, null, 0);
-                    ReceiveProgress?.Invoke(request.TransferId, received, request.FileSize);
                 }
                 else if (packet.Type == PacketType.FileEnd)
                 {
@@ -301,7 +284,6 @@ public class FileTransferService : IDisposable
             return false; // 收到异常回复，放弃
 
         // 3. 分块发送
-        long sent = 0;
         byte[] buffer = new byte[ChunkSize];
         using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read))
         {
@@ -315,9 +297,6 @@ public class FileTransferService : IDisposable
                     TransferId = transferId,
                     ChunkData = Convert.ToBase64String(buffer, 0, read),
                 });
-
-                sent += read;
-                SendProgress?.Invoke(transferId, sent, size);
             }
         }
 
@@ -373,7 +352,6 @@ public class FileTransferService : IDisposable
             }
 
             SavePendingFiles(_currentUser.Id);
-            FileQueued?.Invoke(fileName);
             return true;
         }
         catch

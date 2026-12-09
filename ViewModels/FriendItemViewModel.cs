@@ -65,7 +65,6 @@ public class FriendItemViewModel : INotifyPropertyChanged
                 _isOnline = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(StatusText));
-                OnPropertyChanged(nameof(OnlineLabel));
             }
         }
     }
@@ -78,9 +77,6 @@ public class FriendItemViewModel : INotifyPropertyChanged
 
     /// <summary>状态文字（在线/离线）。</summary>
     public string StatusText => _isOnline ? "在线" : "离线";
-
-    /// <summary>右侧在线标识文字。</summary>
-    public string OnlineLabel => _isOnline ? "" : "离线";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

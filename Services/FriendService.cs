@@ -10,46 +10,6 @@ namespace P2PChat.Services;
 public static class FriendService
 {
     /// <summary>
-    /// 按用户名向目标用户发送好友申请。
-    /// </summary>
-    /// <returns>
-    /// 返回结果：Success 表示是否成功，Message 为提示信息，
-    /// Request 为成功时创建的申请（供实时推送使用），TargetUser 为目标用户。
-    /// </returns>
-    public static (bool Success, string Message, FriendRequest? Request, User? TargetUser)
-        SendFriendRequest(int myId, string targetUsername)
-    {
-        if (string.IsNullOrWhiteSpace(targetUsername))
-            return (false, "请输入对方用户名", null, null);
-
-        // 查找目标用户
-        User? target = Database.GetUserByUsername(targetUsername);
-        if (target == null)
-            return (false, "未找到该用户", null, null);
-
-        if (target.Id == myId)
-            return (false, "不能添加自己为好友", null, null);
-
-        // 已经是好友
-        if (Database.IsFriend(myId, target.Id))
-            return (false, "对方已经是你的好友", null, null);
-
-        // 创建好友申请
-        int requestId = Database.CreateFriendRequest(myId, target.Id);
-        if (requestId == -1)
-            return (false, "已发送过申请，请等待对方处理", null, null);
-
-        var request = new FriendRequest
-        {
-            Id = requestId,
-            FromUserId = myId,
-            ToUserId = target.Id,
-            Status = RequestStatus.Pending
-        };
-        return (true, $"好友申请已发送给 {target.DisplayName}", request, target);
-    }
-
-    /// <summary>
     /// 同意好友申请：双方建立好友关系，并更新申请状态。
     /// </summary>
     public static void AcceptRequest(FriendRequest request)
