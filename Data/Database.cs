@@ -1,5 +1,6 @@
 using MySql.Data.MySqlClient;
 using System.Text.Json;
+using P2PChat.Helpers;
 using P2PChat.Models;
 
 namespace P2PChat.Data;
@@ -42,7 +43,9 @@ public class Database
         cmd.Parameters.AddWithValue("@username", username);
         cmd.Parameters.AddWithValue("@hash", passwordHash);
         cmd.Parameters.AddWithValue("@nickname", (object?)nickname ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@email", (object?)email ?? DBNull.Value);
+        // 邮箱落库前加密，数据库只存密文
+        cmd.Parameters.AddWithValue("@email",
+            string.IsNullOrEmpty(email) ? DBNull.Value : EmailCrypto.Encrypt(email));
         cmd.Parameters.AddWithValue("@code", GenerateUserCode());
 
         // Convert 确保拿到自增主键
@@ -122,6 +125,43 @@ public class Database
     }
 
     /// <summary>
+    /// 判断邮箱是否已被某个账号绑定。
+    /// 邮箱在库里是 AES 密文存储（固定 IV，同一邮箱密文固定），
+    /// 因此先加密再按密文精确匹配即可查重。
+    /// </summary>
+    public static bool EmailExists(string email)
+    {
+        if (string.IsNullOrEmpty(email)) return false;
+
+        // 先加密成与库中一致的密文，再做精确匹配
+        string cipher = EmailCrypto.Encrypt(email);
+        const string sql = "SELECT COUNT(*) FROM users WHERE email = @email;";
+        using var conn = CreateConnection();
+        conn.Open();
+        using var cmd = new MySqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@email", cipher);
+        return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+    }
+
+    /// <summary>
+    /// 判断邮箱是否已被「除 excludeUserId 之外」的其他账号绑定。
+    /// 用于修改邮箱时排除当前用户自己（避免「改成自己的原邮箱」被误判为占用）。
+    /// </summary>
+    public static bool EmailExists(string email, int excludeUserId)
+    {
+        if (string.IsNullOrEmpty(email)) return false;
+
+        string cipher = EmailCrypto.Encrypt(email);
+        const string sql = "SELECT COUNT(*) FROM users WHERE email = @email AND id <> @excludeId;";
+        using var conn = CreateConnection();
+        conn.Open();
+        using var cmd = new MySqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@email", cipher);
+        cmd.Parameters.AddWithValue("@excludeId", excludeUserId);
+        return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+    }
+
+    /// <summary>
     /// 根据用户名查询用户，用于登录校验。
     /// </summary>
     /// <returns>找到返回用户对象，否则 null。</returns>
@@ -145,7 +185,7 @@ public class Database
             Username = reader.GetString("username"),
             PasswordHash = reader.GetString("password_hash"),
             Nickname = reader.IsDBNull(reader.GetOrdinal("nickname")) ? null : reader.GetString("nickname"),
-            Email = reader.IsDBNull(reader.GetOrdinal("email")) ? null : reader.GetString("email"),
+            Email = EmailCrypto.Decrypt(reader.IsDBNull(reader.GetOrdinal("email")) ? null : reader.GetString("email")),
             UserCode = reader.IsDBNull(reader.GetOrdinal("user_code")) ? null : reader.GetString("user_code"),
             AvatarPath = reader.IsDBNull(reader.GetOrdinal("avatar_path")) ? null : reader.GetString("avatar_path"),
             ListenPort = reader.GetInt32("listen_port"),
@@ -202,7 +242,7 @@ public class Database
             Username = reader.GetString("username"),
             PasswordHash = reader.GetString("password_hash"),
             Nickname = reader.IsDBNull(reader.GetOrdinal("nickname")) ? null : reader.GetString("nickname"),
-            Email = reader.IsDBNull(reader.GetOrdinal("email")) ? null : reader.GetString("email"),
+            Email = EmailCrypto.Decrypt(reader.IsDBNull(reader.GetOrdinal("email")) ? null : reader.GetString("email")),
             UserCode = reader.IsDBNull(reader.GetOrdinal("user_code")) ? null : reader.GetString("user_code"),
             AvatarPath = reader.IsDBNull(reader.GetOrdinal("avatar_path")) ? null : reader.GetString("avatar_path"),
             ListenPort = reader.GetInt32("listen_port"),
@@ -210,14 +250,14 @@ public class Database
         };
     }
 
-    /// <summary>更新用户绑定邮箱。</summary>
+    /// <summary>更新用户绑定邮箱（落库前加密）。</summary>
     public static void UpdateEmail(int userId, string email)
     {
         const string sql = "UPDATE users SET email = @email WHERE id = @id;";
         using var conn = CreateConnection();
         conn.Open();
         using var cmd = new MySqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("@email", email);
+        cmd.Parameters.AddWithValue("@email", EmailCrypto.Encrypt(email));
         cmd.Parameters.AddWithValue("@id", userId);
         cmd.ExecuteNonQuery();
     }
@@ -535,11 +575,13 @@ public class Database
     /// <summary>
     /// 持久化一条聊天消息（发送时调用）。
     /// </summary>
-    public static void SaveMessage(int senderId, int receiverId, string content)
+    /// <returns>新消息的自增主键 ID（用于后续撤回/删除定位）。</returns>
+    public static long SaveMessage(int senderId, int receiverId, string content)
     {
         const string sql = @"
             INSERT INTO messages (sender_id, receiver_id, content, is_read)
-            VALUES (@sid, @rid, @content, 0);";
+            VALUES (@sid, @rid, @content, 0);
+            SELECT LAST_INSERT_ID();";
 
         using var conn = CreateConnection();
         conn.Open();
@@ -547,7 +589,7 @@ public class Database
         cmd.Parameters.AddWithValue("@sid", senderId);
         cmd.Parameters.AddWithValue("@rid", receiverId);
         cmd.Parameters.AddWithValue("@content", content);
-        cmd.ExecuteNonQuery();
+        return Convert.ToInt64(cmd.ExecuteScalar());
     }
 
     /// <summary>
@@ -570,14 +612,22 @@ public class Database
 
     /// <summary>
     /// 获取两个用户之间的历史聊天记录（按时间升序），并标记「对方发来的」消息为已读。
+    /// userA 视为「当前用户」，据此过滤掉「已撤回」消息与「被 userA 删除」的消息。
     /// </summary>
     public static List<ChatMessage> GetMessages(int userA, int userB)
     {
         const string sql = @"
-            SELECT id, sender_id, receiver_id, content, is_read, sent_at
+            SELECT id, sender_id, receiver_id, content, is_read, sent_at, is_recalled
             FROM messages
-            WHERE (sender_id = @a AND receiver_id = @b)
-               OR (sender_id = @b AND receiver_id = @a)
+            WHERE ((sender_id = @a AND receiver_id = @b)
+               OR (sender_id = @b AND receiver_id = @a))
+              -- 已撤回的消息双方都不显示（但保留记录用于统计/兜底）
+              AND is_recalled = 0
+              -- 被「当前用户 userA」删除的消息隐藏
+              AND NOT (
+                    (sender_id = @a AND deleted_by_sender = 1)
+                 OR (receiver_id = @a AND deleted_by_receiver = 1)
+              )
             ORDER BY sent_at ASC, id ASC;";
 
         var result = new List<ChatMessage>();
@@ -601,7 +651,8 @@ public class Database
                 Content = content,
                 IsRead = reader.GetBoolean("is_read"),
                 SentAt = reader.GetDateTime("sent_at"),
-                IsFromMe = senderId == userA
+                IsFromMe = senderId == userA,
+                IsRecalled = reader.GetBoolean("is_recalled")
             };
 
             // 解析文件消息标记
@@ -647,7 +698,9 @@ public class Database
     {
         const string sql = @"
             SELECT COUNT(*) FROM messages
-            WHERE sender_id = @sid AND receiver_id = @rid AND is_read = 0;";
+            WHERE sender_id = @sid AND receiver_id = @rid
+              AND is_read = 0
+              AND is_recalled = 0;";
 
         using var conn = CreateConnection();
         conn.Open();
@@ -686,5 +739,65 @@ public class Database
         cmd.Parameters.AddWithValue("@a", userA);
         cmd.Parameters.AddWithValue("@b", userB);
         cmd.ExecuteNonQuery();
+    }
+
+    // ======================= 消息撤回 / 删除 =======================
+
+    /// <summary>撤回一条消息（双方都不可见）。</summary>
+    public static void RecallMessage(long messageId)
+    {
+        const string sql = "UPDATE messages SET is_recalled = 1 WHERE id = @id;";
+        using var conn = CreateConnection();
+        conn.Open();
+        using var cmd = new MySqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@id", messageId);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// 删除一条消息（仅对操作者本人隐藏，对方仍可见）。
+    /// 若操作者是发送者则标记 deleted_by_sender，是接收者则标记 deleted_by_receiver。
+    /// </summary>
+    public static void DeleteMessageForUser(long messageId, int userId)
+    {
+        const string sql = @"
+            UPDATE messages
+            SET deleted_by_sender = CASE WHEN sender_id = @uid THEN 1 ELSE deleted_by_sender END,
+                deleted_by_receiver = CASE WHEN receiver_id = @uid THEN 1 ELSE deleted_by_receiver END
+            WHERE id = @id;";
+        using var conn = CreateConnection();
+        conn.Open();
+        using var cmd = new MySqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@id", messageId);
+        cmd.Parameters.AddWithValue("@uid", userId);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>查询一条消息（用于撤回前校验「是否超过 2 分钟」「是否本人发送」）。</summary>
+    public static ChatMessage? GetMessageById(long messageId)
+    {
+        const string sql = @"
+            SELECT id, sender_id, receiver_id, content, is_read, sent_at, is_recalled
+            FROM messages WHERE id = @id;";
+        using var conn = CreateConnection();
+        conn.Open();
+        using var cmd = new MySqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@id", messageId);
+
+        using var reader = cmd.ExecuteReader();
+        if (!reader.Read()) return null;
+
+        var msg = new ChatMessage
+        {
+            Id = reader.GetInt64("id"),
+            SenderId = reader.GetInt32("sender_id"),
+            ReceiverId = reader.GetInt32("receiver_id"),
+            Content = reader.GetString("content"),
+            IsRead = reader.GetBoolean("is_read"),
+            SentAt = reader.GetDateTime("sent_at"),
+            IsRecalled = reader.GetBoolean("is_recalled")
+        };
+        ParseFileMessage(msg);
+        return msg;
     }
 }

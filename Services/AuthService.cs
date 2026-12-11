@@ -34,6 +34,10 @@ public static class AuthService
         if (Database.UsernameExists(nickname))
             return "此昵称已经被注册";
 
+        // 查重：一个邮箱只能绑定一个账号，不允许重复注册
+        if (Database.EmailExists(email))
+            return "该邮箱已被绑定，请更换邮箱";
+
         // 哈希后入库：username 和 nickname 都存为昵称（昵称即账号标识）
         string hash = PasswordHasher.Hash(password);
         Database.RegisterUser(nickname, hash, nickname, email);

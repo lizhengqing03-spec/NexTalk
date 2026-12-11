@@ -37,7 +37,7 @@ public partial class LoginWindow : Window
     {
         try
         {
-            string path = System.IO.Path.Combine(AppContext.BaseDirectory, "NexTalk_transparent.png");
+            string path = System.IO.Path.Combine(AppContext.BaseDirectory, "NexTalk_transparent.jpg");
             if (System.IO.File.Exists(path))
             {
                 var bmp = new System.Windows.Media.Imaging.BitmapImage();

@@ -44,6 +44,9 @@ public class ChatMessage
     /// <summary>是否已读</summary>
     public bool IsRead { get; set; }
 
+    /// <summary>是否已撤回（双方都不可见，界面显示灰字提示）</summary>
+    public bool IsRecalled { get; set; }
+
     /// <summary>发送时间</summary>
     public DateTime SentAt { get; set; }
 

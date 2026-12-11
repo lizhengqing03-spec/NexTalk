@@ -84,6 +84,9 @@ public class P2PService : IDisposable
     /// <summary>收到「申请已同意」的通知（我发起的申请被对方同意了）</summary>
     public event Action<int>? FriendAccepted;
 
+    /// <summary>收到「消息撤回」通知（参数为被撤回消息的 ID）</summary>
+    public event Action<long>? RecallReceived;
+
     // ======================= 启动 / 停止 =======================
 
     /// <summary>
@@ -343,6 +346,9 @@ public class P2PService : IDisposable
                     case PacketType.FriendAccepted:
                         OnFriendAcceptedPacket(packet);
                         break;
+                    case PacketType.Recall:
+                        OnRecallPacket(packet);
+                        break;
                 }
             }
         }
@@ -394,6 +400,7 @@ public class P2PService : IDisposable
             SenderNickname = _currentUser.Nickname,
             ReceiverId = friend.UserId,
             Content = message.Content,
+            MessageId = message.Id,   // 携带消息唯一 ID，供对方撤回/删除定位
             Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
 
@@ -417,6 +424,7 @@ public class P2PService : IDisposable
     {
         var message = new ChatMessage
         {
+            Id = packet.MessageId,
             SenderId = packet.SenderId,
             ReceiverId = _currentUser.Id,
             Content = packet.Content ?? string.Empty,
@@ -424,6 +432,40 @@ public class P2PService : IDisposable
             IsFromMe = false
         };
         MessageReceived?.Invoke(message);
+    }
+
+    /// <summary>向指定好友发送「消息撤回」通知（点对点直连）。</summary>
+    public bool SendRecall(Friend friend, long messageId)
+    {
+        TcpClient? client = GetOrCreateConnection(friend);
+        if (client == null) return false;
+
+        var packet = new P2PPacket
+        {
+            Type = PacketType.Recall,
+            SenderId = _currentUser.Id,
+            ReceiverId = friend.UserId,
+            MessageId = messageId,
+            Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        };
+
+        try
+        {
+            byte[] data = Encoding.UTF8.GetBytes(packet.ToJson() + "\n");
+            client.GetStream().Write(data, 0, data.Length);
+            return true;
+        }
+        catch
+        {
+            _connections.TryRemove(friend.UserId, out _);
+            return false;
+        }
+    }
+
+    /// <summary>处理收到的「消息撤回」包，抛出事件。</summary>
+    private void OnRecallPacket(P2PPacket packet)
+    {
+        RecallReceived?.Invoke(packet.MessageId);
     }
 
     // ======================= 好友申请（点对点推送） =======================

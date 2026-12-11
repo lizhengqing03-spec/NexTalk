@@ -172,6 +172,14 @@ public partial class SettingsWindow : Window
         var dlg = new ChangeEmailDialog { Owner = this };
         if (dlg.ShowDialog() == true && !string.IsNullOrEmpty(dlg.NewEmail))
         {
+            // 唯一性校验：新邮箱不能被其他账号绑定（排除自己，允许保持原邮箱不变）
+            if (Database.EmailExists(dlg.NewEmail, _user.Id))
+            {
+                System.Windows.MessageBox.Show("该邮箱已被其他账号绑定，请更换邮箱", "提示",
+                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                return;
+            }
+
             Database.UpdateEmail(_user.Id, dlg.NewEmail!);
             _user.Email = dlg.NewEmail;
             _hasChanges = true;

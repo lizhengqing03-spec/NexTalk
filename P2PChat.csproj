@@ -24,7 +24,7 @@
     <!-- 应用图标：作为 Resource 嵌入，供窗口/界面加载 -->
     <Resource Include="NexTalk.ico" />
     <!-- 登录/注册界面 Logo 图片：复制到输出目录，用相对路径加载 -->
-    <Content Include="NexTalk_transparent.png">
+    <Content Include="NexTalk_transparent.jpg">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

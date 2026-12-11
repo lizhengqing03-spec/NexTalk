@@ -26,6 +26,9 @@ public class P2PPacket
     /// <summary>消息正文（聊天消息用）</summary>
     public string? Content { get; set; }
 
+    /// <summary>聊天消息的唯一 ID（消息/撤回包用，用于精确定位某条消息）</summary>
+    public long MessageId { get; set; }
+
     /// <summary>好友申请 ID（好友申请相关包用）</summary>
     public int RequestId { get; set; }
 
@@ -88,6 +91,9 @@ public static class PacketType
 
     /// <summary>好友申请已同意（TCP 直连传输，通知申请人）</summary>
     public const string FriendAccepted = "friend_accepted";
+
+    /// <summary>消息撤回（TCP 直连传输，通知对方某条消息已撤回）</summary>
+    public const string Recall = "recall";
 
     /// <summary>文件传输请求（发起方发送，告知对方文件名/大小/ID）</summary>
     public const string FileRequest = "file_request";

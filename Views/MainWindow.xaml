@@ -346,13 +346,16 @@
                                          VerticalScrollBarVisibility="Auto"
                                          VerticalContentAlignment="Top"
                                          Padding="14,12,14,4"
+                                         MaxLength="3000"
+                                         TextChanged="MessageInput_TextChanged"
                                          PreviewKeyDown="MessageInput_PreviewKeyDown"
                                          ToolTip="输入消息，Enter 发送，Shift+Enter 换行" />
 
-                                <!-- 框内底部：左下=文件图标，右下=发送按钮 -->
+                                <!-- 框内底部：左下=文件图标，中间=字数提示，右下=发送按钮 -->
                                 <Grid Grid.Row="1" Margin="6,0,6,6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
 
@@ -378,8 +381,16 @@
                                         </Grid>
                                     </Button>
 
+                                    <!-- 中间：字数提示（当前字数 / 上限） -->
+                                    <TextBlock x:Name="CharCountText" Grid.Column="1"
+                                               Text="0 / 3000"
+                                               FontSize="11"
+                                               Foreground="{StaticResource Brush.TextMuted}"
+                                               VerticalAlignment="Bottom"
+                                               Margin="0,0,12,6" />
+
                                     <!-- 右下角：发送按钮（缩小） -->
-                                    <Button x:Name="SendButton" Grid.Column="1" Content="发送"
+                                    <Button x:Name="SendButton" Grid.Column="2" Content="发送"
                                             Style="{StaticResource PrimaryButton}"
                                             Height="32" Padding="18,0" FontSize="13"
                                             VerticalContentAlignment="Center"

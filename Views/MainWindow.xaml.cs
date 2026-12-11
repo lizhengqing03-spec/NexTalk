@@ -19,6 +19,8 @@ using MessageBox = System.Windows.MessageBox;
 using Brush = System.Windows.Media.Brush;
 using WpfButton = System.Windows.Controls.Button;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using ContextMenu = System.Windows.Controls.ContextMenu;
+using MenuItem = System.Windows.Controls.MenuItem;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 
 namespace P2PChat.Views;
@@ -48,6 +50,9 @@ public partial class MainWindow : Window
     private bool _isLoggingOut;                             // 标记「退出登录」，此时点叉号不弹确认框
     private bool _isMaximized;                              // 伪最大化标志（手动撑满工作区）
     private Rect _restoreBounds;                            // 最大化前的窗口位置（用于还原）
+
+    /// <summary>单条聊天消息的最大字符数限制（输入框 MaxLength 与此一致）。</summary>
+    private const int MaxMessageLength = 3000;
 
     /// <summary>获取当前应用程序（用于访问托盘/退出方法）。</summary>
     private App AppInstance => (App)System.Windows.Application.Current;
@@ -80,6 +85,7 @@ public partial class MainWindow : Window
         _p2p.FriendOffline += OnFriendOffline;
         _p2p.FriendRequestReceived += OnFriendRequestReceived;
         _p2p.FriendAccepted += OnFriendAccepted;
+        _p2p.RecallReceived += OnRecallReceived;
 
         // 订阅文件传输事件
         _fileTransfer.FileReceived += OnFileReceived;
@@ -1203,7 +1209,10 @@ public partial class MainWindow : Window
             Text = msg.Content,
             Foreground = (Brush)FindResource("Brush.TextPrimary"),
             FontSize = 14,
-            TextWrapping = TextWrapping.Wrap
+            TextWrapping = TextWrapping.Wrap,
+            // 关键：给文字一个明确的最大宽度，超长文本才能自动换行，
+            // 否则 TextBlock 会被内容无限撑宽，导致不换行、消息溢出不可见。
+            MaxWidth = 440
         };
         bubble.Child = content;
 
@@ -1218,7 +1227,36 @@ public partial class MainWindow : Window
         stack.Children.Add(bubbleGrid);
 
         outer.Child = stack;
+
+        // 记住消息 ID（用于撤回/删除时精确定位），并为文本消息挂右键菜单
+        outer.Tag = msg.Id;
+        outer.ContextMenu = BuildMessageContextMenu(msg);
+
         MessagePanel.Children.Add(outer);
+    }
+
+    /// <summary>
+    /// 为一条文本消息构建右键菜单。
+    /// 「撤回」仅在「本人发送 + 发出未超过 2 分钟」时出现；「删除」始终出现。
+    /// </summary>
+    private ContextMenu BuildMessageContextMenu(ChatMessage msg)
+    {
+        var menu = new ContextMenu();
+
+        // 撤回项：仅本人消息，且未超过 2 分钟
+        if (msg.IsFromMe && (DateTime.Now - msg.SentAt).TotalMinutes < 2)
+        {
+            var recall = new MenuItem { Header = "撤回" };
+            recall.Click += (s, e) => RecallMessage(msg);
+            menu.Items.Add(recall);
+        }
+
+        // 删除项：始终可用（仅自己不可见）
+        var delete = new MenuItem { Header = "删除" };
+        delete.Click += (s, e) => DeleteMessage(msg);
+        menu.Items.Add(delete);
+
+        return menu;
     }
 
     /// <summary>
@@ -1392,6 +1430,107 @@ public partial class MainWindow : Window
     /// <summary>发送按钮点击：发送当前输入的消息。</summary>
     private void SendButton_Click(object sender, RoutedEventArgs e) => SendCurrentMessage();
 
+    // ======================= 消息撤回 / 删除 =======================
+
+    /// <summary>
+    /// 本人撤回一条消息：更新数据库标记，通知对方，并把当前气泡替换为灰字提示。
+    /// </summary>
+    private void RecallMessage(ChatMessage msg)
+    {
+        // 兜底校验：必须是本人发送，且未超过 2 分钟（右键菜单已过滤，此处双保险）
+        if (!msg.IsFromMe) return;
+        if ((DateTime.Now - msg.SentAt).TotalMinutes >= 2)
+        {
+            ShowToast("超过 2 分钟的消息无法撤回");
+            return;
+        }
+
+        // 更新数据库：标记已撤回（双方共享库，对方读历史时也会看不到）
+        Database.RecallMessage(msg.Id);
+
+        // 点对点通知对方实时撤回（对方在线则立即消失）
+        if (_activeFriend != null)
+        {
+            _p2p.SendRecall(_activeFriend.Friend, msg.Id);
+        }
+
+        // 自己这边：把气泡替换为灰字提示「你撤回了一条消息」
+        ReplaceBubbleWithRecallHint(msg.Id, true);
+        ShowToast("已撤回");
+    }
+
+    /// <summary>本人删除一条消息：仅在本地标记删除，对方仍可见。</summary>
+    private void DeleteMessage(ChatMessage msg)
+    {
+        // 更新数据库：标记「当前用户删除」（仅自己不可见）
+        Database.DeleteMessageForUser(msg.Id, _currentUser.Id);
+
+        // 从聊天窗口移除该气泡
+        RemoveBubbleById(msg.Id);
+        ShowToast("已删除");
+    }
+
+    /// <summary>收到对方的撤回通知：把对应气泡替换为灰字提示「对方撤回了一条消息」。</summary>
+    private void OnRecallReceived(long messageId)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            ReplaceBubbleWithRecallHint(messageId, false);
+        });
+    }
+
+    /// <summary>在 MessagePanel 中查找 Tag 等于指定消息 ID 的气泡容器。</summary>
+    private Border? FindBubbleById(long messageId)
+    {
+        foreach (var child in MessagePanel.Children)
+        {
+            if (child is Border b && b.Tag is long id && id == messageId)
+                return b;
+        }
+        return null;
+    }
+
+    /// <summary>把指定消息气泡替换为一条灰字撤回提示。</summary>
+    /// <param name="fromMe">true=「你撤回了一条消息」，false=「对方撤回了一条消息」。</param>
+    private void ReplaceBubbleWithRecallHint(long messageId, bool fromMe)
+    {
+        var bubble = FindBubbleById(messageId);
+        if (bubble == null) return;
+
+        // 用一条居中灰字提示替换原气泡
+        var hint = new TextBlock
+        {
+            Text = fromMe ? "你撤回了一条消息" : "对方撤回了一条消息",
+            FontSize = 12,
+            Foreground = (Brush)FindResource("Brush.TextMuted"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 8, 0, 8)
+        };
+
+        int index = MessagePanel.Children.IndexOf(bubble);
+        if (index >= 0)
+        {
+            MessagePanel.Children.RemoveAt(index);
+            MessagePanel.Children.Insert(index, hint);
+        }
+    }
+
+    /// <summary>从 MessagePanel 中移除指定消息 ID 的气泡（删除消息时用）。</summary>
+    private void RemoveBubbleById(long messageId)
+    {
+        var bubble = FindBubbleById(messageId);
+        if (bubble != null)
+        {
+            MessagePanel.Children.Remove(bubble);
+        }
+    }
+
+    /// <summary>输入框文字变化：实时更新右下角字数提示（当前字数 / 上限）。</summary>
+    private void MessageInput_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        CharCountText.Text = $"{MessageInput.Text.Length} / {MaxMessageLength}";
+    }
+
     /// <summary>输入框按键：Enter 发送，Shift+Enter 换行。</summary>
     private void MessageInput_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
@@ -1408,6 +1547,14 @@ public partial class MainWindow : Window
     {
         string content = MessageInput.Text.Trim();
         if (string.IsNullOrEmpty(content)) return;
+
+        // 字数上限兜底校验（正常情况下输入框 MaxLength 已限制，此处防止极端情况绕过）
+        if (content.Length > MaxMessageLength)
+        {
+            ShowToast($"消息过长，最多 {MaxMessageLength} 字");
+            return;
+        }
+
         if (_activeFriend == null)
         {
             MessageBox.Show("请先在左侧选择一个好友", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1423,7 +1570,8 @@ public partial class MainWindow : Window
             IsFromMe = true
         };
 
-        Database.SaveMessage(msg.SenderId, msg.ReceiverId, msg.Content);
+        // 先落库拿到自增 ID（用于后续撤回/删除精确定位），再点对点发送
+        msg.Id = Database.SaveMessage(msg.SenderId, msg.ReceiverId, msg.Content);
         bool sent = _p2p.SendMessage(_activeFriend.Friend, msg);
 
         AddMessageBubble(msg);
