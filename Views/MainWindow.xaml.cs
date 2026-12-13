@@ -64,8 +64,8 @@ public partial class MainWindow : Window
         _p2p = new P2PService();
         _fileTransfer = new FileTransferService();
 
-        // 设置头像文字（显示名首字母）
-        AvatarText.Text = string.IsNullOrEmpty(user.DisplayName) ? "我" : user.DisplayName[..1].ToUpperInvariant();
+        // 设置头像文字（显示名首字，跳过特殊字符）
+        AvatarText.Text = string.IsNullOrEmpty(user.DisplayName) ? "我" : AvatarHelper.GetInitial(user.DisplayName);
 
         // 设置头像菜单内容
         MenuAvatarText.Text = AvatarText.Text;
@@ -338,7 +338,7 @@ public partial class MainWindow : Window
         if (result == true)
         {
             AvatarText.Text = string.IsNullOrEmpty(_currentUser.DisplayName)
-                ? "我" : _currentUser.DisplayName[..1].ToUpperInvariant();
+                ? "我" : AvatarHelper.GetInitial(_currentUser.DisplayName);
             MenuAvatarText.Text = AvatarText.Text;
             MenuNameText.Text = _currentUser.DisplayName;
             MenuUsernameText.Text = _currentUser.UserCode ?? "";
@@ -666,7 +666,7 @@ public partial class MainWindow : Window
         {
             FriendRequestCardAvatarImage.Source = null;
             FriendRequestCardAvatarImage.Visibility = Visibility.Collapsed;
-            FriendRequestCardAvatarText.Text = string.IsNullOrEmpty(request.FromDisplayName) ? "?" : request.FromDisplayName[..1].ToUpperInvariant();
+            FriendRequestCardAvatarText.Text = AvatarHelper.GetInitial(request.FromDisplayName);
             FriendRequestCardAvatarText.Visibility = Visibility.Visible;
         }
 
@@ -806,9 +806,17 @@ public partial class MainWindow : Window
         SearchResultAddBtn.Visibility = isFriend ? Visibility.Collapsed : Visibility.Visible;
         if (!isFriend)
         {
-            // 非好友：重置「添加好友」按钮为可交互初始态
-            SearchResultAddBtn.IsEnabled = true;
-            SearchResultAddBtn.Content = "添加好友";
+            // 非好友：判断是否已存在待处理申请（已申请过则显示「已申请」态）
+            if (Database.HasPendingRequest(_currentUser.Id, user.Id))
+            {
+                SetSearchResultAddRequested();
+            }
+            else
+            {
+                // 无待处理申请：重置「添加好友」按钮为可交互初始态
+                SearchResultAddBtn.IsEnabled = true;
+                SearchResultAddBtn.Content = "添加好友";
+            }
         }
 
         SearchResultNameText.Text = user.DisplayName;
@@ -826,7 +834,7 @@ public partial class MainWindow : Window
         {
             SearchResultAvatarImage.Source = null;
             SearchResultAvatarImage.Visibility = Visibility.Collapsed;
-            SearchResultAvatarText.Text = string.IsNullOrEmpty(user.DisplayName) ? "?" : user.DisplayName[..1].ToUpperInvariant();
+            SearchResultAvatarText.Text = AvatarHelper.GetInitial(user.DisplayName);
             SearchResultAvatarText.Visibility = Visibility.Visible;
         }
 
@@ -1102,7 +1110,19 @@ public partial class MainWindow : Window
 
         // 填充资料卡内容
         FriendCardNameText.Text = vm.DisplayName;
-        FriendCardAccountText.Text = vm.Friend.UserCode ?? "";
+        FriendCardAccountText.Text = "识别码：" + (vm.Friend.UserCode ?? "");
+
+        // 原始昵称：仅当设置了备注时才显示（否则顶层显示的就是原始昵称，无需重复）
+        if (!string.IsNullOrWhiteSpace(vm.Friend.Remark))
+        {
+            FriendCardOriginalNameText.Text = "昵称：" + vm.OriginalName;
+            FriendCardOriginalNameText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            FriendCardOriginalNameText.Visibility = Visibility.Collapsed;
+        }
+
         FriendCardStatusDot.Fill = (Brush)FindResource(vm.IsOnline ? "Brush.Online" : "Brush.Offline");
         FriendCardStatusText.Text = vm.IsOnline ? "在线" : "离线";
 
@@ -1149,6 +1169,109 @@ public partial class MainWindow : Window
         }
 
         _cardTarget = null;
+    }
+
+    /// <summary>点击资料卡昵称旁的「三个点」：在按钮下方弹出菜单（设置备注 / 删除好友）。</summary>
+    private void FriendCardMore_Click(object sender, RoutedEventArgs e)
+    {
+        if (_cardTarget == null) return;
+        FriendCardMenuPopup.PlacementTarget = FriendCardMoreBtn;
+        FriendCardMenuPopup.IsOpen = true;
+    }
+
+    /// <summary>点击「设置备注和标签」：弹出输入框让用户自定义备注，保存后刷新各处显示。</summary>
+    private void FriendCardSetRemark_Click(object sender, RoutedEventArgs e)
+    {
+        FriendCardMenuPopup.IsOpen = false;
+        if (_cardTarget == null) return;
+        var vm = _cardTarget;
+
+        var dlg = new PromptDialog(
+            "设置备注",
+            "",
+            vm.Friend.Remark ?? "",
+            validator: value =>
+            {
+                if (value.Length > 30) return "备注不能超过 30 个字符";
+                return null;
+            });
+        dlg.Owner = this;
+
+        if (dlg.ShowDialog() == true)
+        {
+            string? remark = string.IsNullOrWhiteSpace(dlg.Result) ? null : dlg.Result!.Trim();
+            // 写入数据库（null 或空表示清除备注）
+            Database.UpdateFriendRemark(_currentUser.Id, vm.UserId, string.IsNullOrEmpty(remark) ? null : remark);
+            vm.Friend.Remark = string.IsNullOrEmpty(remark) ? null : remark;
+            vm.NotifyDisplayNameChanged();
+
+            // 刷新好友列表里显示的备注（重新触发绑定）
+            RefreshFriendCardDisplay();
+            ShowToast(string.IsNullOrEmpty(remark) ? "已清除备注" : "已设置备注");
+        }
+    }
+
+    /// <summary>点击「取消备注」：直接清除备注，恢复显示原始昵称。</summary>
+    private void FriendCardCancelRemark_Click(object sender, RoutedEventArgs e)
+    {
+        FriendCardMenuPopup.IsOpen = false;
+        if (_cardTarget == null) return;
+        var vm = _cardTarget;
+
+        // 清除备注（写入数据库并更新内存）
+        Database.UpdateFriendRemark(_currentUser.Id, vm.UserId, null);
+        vm.Friend.Remark = null;
+        vm.NotifyDisplayNameChanged();
+
+        // 刷新资料卡显示（备注清除后，原始昵称小字也应隐藏）
+        RefreshFriendCardDisplay();
+        ShowToast("已取消备注");
+    }
+
+    /// <summary>
+    /// 点击菜单「删除好友」：把当前资料卡好友设为删除目标，弹出删除确认框。
+    /// 复用右键侧滑菜单的同一套确认流程（DeleteConfirmOverlay）。
+    /// </summary>
+    private void FriendCardDeleteItem_Click(object sender, RoutedEventArgs e)
+    {
+        FriendCardMenuPopup.IsOpen = false;
+        if (_cardTarget == null) return;
+
+        // 关闭资料卡，避免确认框叠在资料卡上方时两者同时可见
+        FriendCardOverlay.Visibility = Visibility.Collapsed;
+
+        // 借用删除目标字段，复用 DeleteConfirmOverlay 确认流程
+        _deleteTarget = _cardTarget;
+        _cardTarget = null;
+
+        DeleteConfirmOverlay.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>按当前资料卡好友的最新备注/昵称，刷新资料卡上的显示。</summary>
+    private void RefreshFriendCardDisplay()
+    {
+        if (_cardTarget == null) return;
+        var vm = _cardTarget;
+
+        FriendCardNameText.Text = vm.DisplayName;
+        FriendCardAccountText.Text = "识别码：" + (vm.Friend.UserCode ?? "");
+
+        // 设置/清除备注后，同步原始昵称小字的显隐
+        if (!string.IsNullOrWhiteSpace(vm.Friend.Remark))
+        {
+            FriendCardOriginalNameText.Text = "昵称：" + vm.OriginalName;
+            FriendCardOriginalNameText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            FriendCardOriginalNameText.Visibility = Visibility.Collapsed;
+        }
+
+        // 若正在与该好友聊天，聊天标题同步刷新
+        if (_activeFriend?.UserId == vm.UserId)
+        {
+            ChatTitleText.Text = vm.DisplayName;
+        }
     }
 
     /// <summary>点击资料卡外区域：关闭资料卡，并取消好友选中。</summary>
@@ -1237,11 +1360,20 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// 为一条文本消息构建右键菜单。
-    /// 「撤回」仅在「本人发送 + 发出未超过 2 分钟」时出现；「删除」始终出现。
+    /// 「复制」始终出现；「撤回」仅在「本人发送 + 发出未超过 2 分钟」时出现；「删除」始终出现。
     /// </summary>
     private ContextMenu BuildMessageContextMenu(ChatMessage msg)
     {
         var menu = new ContextMenu();
+
+        // 复制项：复制消息文本内容到剪贴板
+        var copy = new MenuItem { Header = "复制" };
+        copy.Click += (s, e) =>
+        {
+            System.Windows.Clipboard.SetText(msg.Content);
+            ShowToast("已复制");
+        };
+        menu.Items.Add(copy);
 
         // 撤回项：仅本人消息，且未超过 2 分钟
         if (msg.IsFromMe && (DateTime.Now - msg.SentAt).TotalMinutes < 2)

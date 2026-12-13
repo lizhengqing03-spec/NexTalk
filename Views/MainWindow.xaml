@@ -259,7 +259,9 @@
                                         <!-- 名字 + 状态 -->
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
                                             <TextBlock Text="{Binding DisplayName}" FontSize="14"
-                                                       Foreground="{StaticResource Brush.TextPrimary}" />
+                                                       Foreground="{StaticResource Brush.TextPrimary}"
+                                                       HorizontalAlignment="Stretch"
+                                                       TextTrimming="CharacterEllipsis" />
                                             <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                                                 <Ellipse Width="8" Height="8" VerticalAlignment="Center">
                                                     <Ellipse.Style>
@@ -519,7 +521,9 @@
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
                                     <TextBlock Text="{Binding DisplayName}" FontSize="14"
-                                               Foreground="{StaticResource Brush.TextPrimary}" />
+                                               Foreground="{StaticResource Brush.TextPrimary}"
+                                               HorizontalAlignment="Stretch"
+                                               TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
@@ -883,26 +887,29 @@
         </Grid>
 
         <!-- ==================== 好友资料卡（点击通讯录好友名片弹出） ==================== -->
-        <!-- 右侧置顶居中的资料卡片，含头像/昵称/账号/状态 + 「发消息」入口 -->
-        <Grid x:Name="FriendCardOverlay" Grid.Row="1"
+        <!-- 右侧留白区域（通讯录列表右侧）正中间上方：含头像/昵称/账号/状态 + 「发消息」入口 -->
+        <Grid x:Name="FriendCardOverlay" Grid.Row="1" Grid.Column="1"
               Panel.ZIndex="1500"
+              Margin="190,0,0,0"
               Visibility="Collapsed">
             <!-- 透明遮罩：点击卡片外区域关闭 -->
             <Border Background="Transparent" MouseLeftButtonDown="FriendCardOverlay_CloseClick" />
-            <!-- 资料卡片：水平居中、垂直靠上 -->
-            <Border Width="280"
+            <!-- 资料卡片：水平居中、垂直靠上；背景与右侧内容区底色一致（像没有框一样融为一体） -->
+            <Border Width="360"
                     HorizontalAlignment="Center" VerticalAlignment="Top"
                     Margin="0,48,0,0"
-                    Background="{StaticResource Brush.BgPanel}"
-                    BorderBrush="{StaticResource Brush.Border}"
-                    BorderThickness="1"
-                    CornerRadius="12"
+                    Background="{StaticResource Brush.BgDeep}"
                     Padding="24,24">
                 <StackPanel>
-                    <!-- 头像 + 昵称/账号 -->
-                    <StackPanel Orientation="Horizontal">
-                        <Border Width="64" Height="64" CornerRadius="32"
-                                Background="{StaticResource Brush.BgSelected}">
+                    <!-- 头像 + 昵称/识别码（Grid 两列：头像固定宽 + 昵称区限宽可换行） -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="64" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="64" Height="64" CornerRadius="32"
+                                Background="{StaticResource Brush.BgSelected}"
+                                VerticalAlignment="Top">
                             <Grid>
                                 <Grid.Clip>
                                     <EllipseGeometry RadiusX="32" RadiusY="32" Center="32,32" />
@@ -914,31 +921,65 @@
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                         </Border>
-                        <StackPanel VerticalAlignment="Center" Margin="16,0,0,0">
-                            <TextBlock x:Name="FriendCardNameText" FontSize="18" FontWeight="SemiBold"
-                                       Foreground="{StaticResource Brush.TextPrimary}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Top" Margin="16,0,0,0">
+                            <!-- 昵称（备注优先，可自动换行）+ 右侧三个点按钮（固定右上，不被遮挡） -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="FriendCardNameText" Grid.Column="0"
+                                           FontSize="18" FontWeight="SemiBold"
+                                           Foreground="{StaticResource Brush.TextPrimary}"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Top" />
+                                <!-- 三个点：点击弹出「删除好友 / 设置备注和标签」菜单（横排三个灰色圆点） -->
+                                <Button x:Name="FriendCardMoreBtn" Grid.Column="1"
+                                        Width="28" Height="24" Margin="14,0,0,0"
+                                        Padding="0" VerticalAlignment="Top"
+                                        Background="Transparent" BorderThickness="0"
+                                        Cursor="Hand" Click="FriendCardMore_Click">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="bd" Background="Transparent" CornerRadius="12">
+                                                <StackPanel Orientation="Horizontal"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Ellipse Width="4" Height="4" Fill="{StaticResource Brush.TextMuted}" />
+                                                    <Ellipse Width="4" Height="4" Margin="4,0,0,0" Fill="{StaticResource Brush.TextMuted}" />
+                                                    <Ellipse Width="4" Height="4" Margin="4,0,0,0" Fill="{StaticResource Brush.TextMuted}" />
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="bd" Property="Background" Value="{StaticResource Brush.BgHover}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </Grid>
+                            <!-- 原始昵称（仅设置备注后显示在识别码上方） -->
+                            <TextBlock x:Name="FriendCardOriginalNameText" FontSize="12"
+                                       Foreground="{StaticResource Brush.TextMuted}" Margin="0,4,0,0"
+                                       Visibility="Collapsed" />
+                            <!-- 识别码 -->
                             <TextBlock x:Name="FriendCardAccountText" FontSize="12"
-                                       Foreground="{StaticResource Brush.TextMuted}" Margin="0,4,0,0" />
+                                       Foreground="{StaticResource Brush.TextMuted}" Margin="0,3,0,0" />
                         </StackPanel>
-                    </StackPanel>
-
-                    <!-- 分隔线 -->
-                    <Border Height="1" Background="{StaticResource Brush.Border}" Margin="0,20,0,16" />
+                    </Grid>
 
                     <!-- 在线状态 -->
-                    <StackPanel Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                         <Ellipse x:Name="FriendCardStatusDot" Width="8" Height="8"
                                  VerticalAlignment="Center" Fill="{StaticResource Brush.Offline}" />
                         <TextBlock x:Name="FriendCardStatusText" FontSize="13" Margin="8,0,0,0"
                                    Foreground="{StaticResource Brush.TextSecondary}" />
                     </StackPanel>
 
-                    <!-- 分隔线 -->
-                    <Border Height="1" Background="{StaticResource Brush.Border}" Margin="0,16,0,20" />
-
                     <!-- 发消息（居中：气泡图标 + 文字） -->
                     <Button x:Name="FriendCardMessageBtn"
                             HorizontalAlignment="Center"
+                            Margin="0,20,0,0"
                             Background="Transparent" BorderThickness="0"
                             Cursor="Hand" Click="FriendCard_Message_Click">
                         <Button.Template>
@@ -964,6 +1005,114 @@
                 </StackPanel>
             </Border>
         </Grid>
+
+        <!-- ==================== 好友资料卡「三个点」菜单 ==================== -->
+        <!-- 点击资料卡昵称旁的三个点弹出；含「设置备注和标签」与「删除好友」（红字） -->
+        <Popup x:Name="FriendCardMenuPopup"
+               Placement="Bottom"
+               AllowsTransparency="True"
+               StaysOpen="False"
+               PopupAnimation="Fade">
+            <Border x:Name="FriendCardMenuPanel"
+                    MinWidth="160"
+                    Background="{StaticResource Brush.BgPanel}"
+                    BorderBrush="{StaticResource Brush.Border}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="6">
+                <StackPanel>
+                    <!-- 设置备注和标签 -->
+                    <Button x:Name="FriendCardSetRemarkItem"
+                            Height="34"
+                            HorizontalContentAlignment="Left"
+                            Padding="14,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            FontSize="13"
+                            Cursor="Hand"
+                            Click="FriendCardSetRemark_Click">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                        CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bd" Property="Background" Value="{StaticResource Brush.BgHover}" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="bd" Property="Opacity" Value="0.8" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <TextBlock Text="设置备注和标签" FontSize="13"
+                                   Foreground="{StaticResource Brush.TextPrimary}" />
+                    </Button>
+
+                    <!-- 取消备注 -->
+                    <Button x:Name="FriendCardCancelRemarkItem"
+                            Height="34"
+                            HorizontalContentAlignment="Left"
+                            Padding="14,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            FontSize="13"
+                            Cursor="Hand"
+                            Click="FriendCardCancelRemark_Click">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                        CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bd" Property="Background" Value="{StaticResource Brush.BgHover}" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="bd" Property="Opacity" Value="0.8" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <TextBlock Text="取消备注" FontSize="13"
+                                   Foreground="{StaticResource Brush.TextPrimary}" />
+                    </Button>
+
+                    <!-- 删除好友（红色文字） -->
+                    <Button x:Name="FriendCardDeleteItem"
+                            Height="34"
+                            HorizontalContentAlignment="Left"
+                            Padding="14,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            FontSize="13"
+                            Cursor="Hand"
+                            Click="FriendCardDeleteItem_Click">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                        CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bd" Property="Background" Value="{StaticResource Brush.BgHover}" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="bd" Property="Opacity" Value="0.8" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <TextBlock Text="删除好友" FontSize="13"
+                                   Foreground="{StaticResource Brush.Danger}" />
+                    </Button>
+                </StackPanel>
+            </Border>
+        </Popup>
 
         <!-- ==================== 底部 Toast 提示 ==================== -->
         <!-- 覆盖在窗口底部中央，用于「已发送申请 / 未找到该用户」等轻提示，默认隐藏 -->

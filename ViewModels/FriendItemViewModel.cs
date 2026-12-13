@@ -69,14 +69,24 @@ public class FriendItemViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>头像首字母（取显示名第一个字）。</summary>
-    public string Initial => string.IsNullOrEmpty(DisplayName) ? "?" : DisplayName[..1].ToUpperInvariant();
+    /// <summary>头像首字（跳过开头特殊字符，取第一个字母/数字/汉字）。</summary>
+    public string Initial => AvatarHelper.GetInitial(DisplayName);
 
-    /// <summary>显示名称。</summary>
+    /// <summary>显示名称（备注优先，否则好友原始昵称）。</summary>
     public string DisplayName => _friend.DisplayName;
+
+    /// <summary>好友原始昵称（不含备注）。</summary>
+    public string OriginalName => _friend.OriginalName;
 
     /// <summary>状态文字（在线/离线）。</summary>
     public string StatusText => _isOnline ? "在线" : "离线";
+
+    /// <summary>通知 UI 显示名称已变化（设置/清除备注后调用）。</summary>
+    public void NotifyDisplayNameChanged()
+    {
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(Initial));
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

@@ -20,6 +20,11 @@ public partial class PromptDialog : Window
 
         TitleText.Text = title;
         HintText.Text = hint;
+        // hint 为空时不显示说明小字（例如「设置备注」场景不需要提示文字）
+        if (string.IsNullOrWhiteSpace(hint))
+        {
+            HintText.Visibility = Visibility.Collapsed;
+        }
         InputBox.Text = initialValue;
         _prefix = prefix;
         _validator = validator;

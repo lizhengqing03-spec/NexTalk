@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -42,6 +43,30 @@ public static class AvatarHelper
         string dest = Path.Combine(AvatarDirectory, $"{userId}{ext}");
         File.Copy(sourceImagePath, dest, true);
         return dest;
+    }
+
+    /// <summary>
+    /// 从显示名中提取头像首字：跳过开头的特殊字符（标点、符号、emoji、空格等），
+    /// 返回第一个字母、数字或汉字字符；若都没有则回退 "?"。
+    /// 用 Rune 遍历，正确处理 emoji 等需要在 UTF-16 中用代理对表示的字符。
+    /// </summary>
+    public static string GetInitial(string? displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
+            return "?";
+
+        foreach (Rune rune in displayName.EnumerateRunes())
+        {
+            // 字母（含中文字符）或数字，取第一个
+            if (Rune.IsLetter(rune) || Rune.IsDigit(rune))
+            {
+                string s = rune.ToString();
+                // 字母转大写（对英文）便于显示；中文/数字不受影响
+                return s.Length == 1 ? char.ToUpperInvariant(s[0]).ToString() : s;
+            }
+        }
+
+        return "?"; // 名字里没有任何字母或数字
     }
 
     /// <summary>

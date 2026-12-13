@@ -378,7 +378,7 @@ public class Database
     public static List<Friend> GetFriends(int userId)
     {
         const string sql = @"
-            SELECT f.friend_id, u.username, u.nickname, u.user_code, u.avatar_path
+            SELECT f.friend_id, u.username, u.nickname, u.user_code, u.avatar_path, f.friend_remark
             FROM friends f
             JOIN users u ON u.id = f.friend_id
             WHERE f.user_id = @uid
@@ -399,10 +399,28 @@ public class Database
                 Username = reader.GetString("username"),
                 Nickname = reader.IsDBNull(reader.GetOrdinal("nickname")) ? null : reader.GetString("nickname"),
                 UserCode = reader.IsDBNull(reader.GetOrdinal("user_code")) ? null : reader.GetString("user_code"),
-                AvatarPath = reader.IsDBNull(reader.GetOrdinal("avatar_path")) ? null : reader.GetString("avatar_path")
+                AvatarPath = reader.IsDBNull(reader.GetOrdinal("avatar_path")) ? null : reader.GetString("avatar_path"),
+                Remark = reader.IsDBNull(reader.GetOrdinal("friend_remark")) ? null : reader.GetString("friend_remark")
             });
         }
         return result;
+    }
+
+    /// <summary>更新我对某好友设置的备注（空字符串表示清除备注）。</summary>
+    public static void UpdateFriendRemark(int userId, int friendId, string? remark)
+    {
+        const string sql = @"
+            UPDATE friends
+            SET friend_remark = @remark
+            WHERE user_id = @uid AND friend_id = @fid;";
+
+        using var conn = CreateConnection();
+        conn.Open();
+        using var cmd = new MySqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@uid", userId);
+        cmd.Parameters.AddWithValue("@fid", friendId);
+        cmd.Parameters.AddWithValue("@remark", (object?)remark ?? DBNull.Value);
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>判断两个用户是否已经是好友关系。</summary>
@@ -488,6 +506,25 @@ public class Database
             cmd.Parameters.AddWithValue("@to", toUserId);
             return Convert.ToInt32(cmd.ExecuteScalar());
         }
+    }
+
+    /// <summary>
+    /// 判断两个用户之间是否已存在「待处理」的好友申请（双向，即我发的或对方发的未处理申请都算）。
+    /// </summary>
+    public static bool HasPendingRequest(int userIdA, int userIdB)
+    {
+        const string sql = @"
+            SELECT COUNT(*) FROM friend_requests
+            WHERE status = 'pending'
+              AND ((from_user_id = @a AND to_user_id = @b)
+                OR (from_user_id = @b AND to_user_id = @a));";
+
+        using var conn = CreateConnection();
+        conn.Open();
+        using var cmd = new MySqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@a", userIdA);
+        cmd.Parameters.AddWithValue("@b", userIdB);
+        return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
     }
 
     /// <summary>获取某个用户收到的所有待处理好友申请。</summary>

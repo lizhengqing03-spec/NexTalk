@@ -15,6 +15,9 @@ public class Friend
     /// <summary>好友昵称</summary>
     public string? Nickname { get; set; }
 
+    /// <summary>我给该好友设置的备注（可空，空表示未设置备注）</summary>
+    public string? Remark { get; set; }
+
     /// <summary>好友识别码（@开头+数字）</summary>
     public string? UserCode { get; set; }
 
@@ -33,6 +36,9 @@ public class Friend
     /// <summary>是否在线（实时状态，不落库）</summary>
     public bool IsOnline { get; set; }
 
-    /// <summary>显示名称</summary>
-    public string DisplayName => string.IsNullOrWhiteSpace(Nickname) ? Username : Nickname;
+    /// <summary>好友原始昵称（不含备注，即对方自己设置的昵称，空则回退用户名）</summary>
+    public string OriginalName => string.IsNullOrWhiteSpace(Nickname) ? Username : Nickname;
+
+    /// <summary>显示名称：优先显示我设置的备注，否则显示好友原始昵称</summary>
+    public string DisplayName => string.IsNullOrWhiteSpace(Remark) ? OriginalName : Remark;
 }

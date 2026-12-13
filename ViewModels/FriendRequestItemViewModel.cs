@@ -1,3 +1,4 @@
+using P2PChat.Helpers;
 using P2PChat.Models;
 
 namespace P2PChat.ViewModels;
@@ -24,6 +25,6 @@ public class FriendRequestItemViewModel
     /// <summary>申请人显示名称。</summary>
     public string FromDisplayName => Request.FromDisplayName;
 
-    /// <summary>头像首字母。</summary>
-    public string Initial => string.IsNullOrEmpty(FromDisplayName) ? "?" : FromDisplayName[..1].ToUpperInvariant();
+    /// <summary>头像首字（跳过开头特殊字符，取第一个字母/数字/汉字）。</summary>
+    public string Initial => AvatarHelper.GetInitial(FromDisplayName);
 }
