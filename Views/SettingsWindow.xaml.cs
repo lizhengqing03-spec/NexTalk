@@ -224,6 +224,13 @@ public partial class SettingsWindow : Window
         Close();
     }
 
+    /// <summary>点击右下角「开发者选项」：打开开发者选项窗口（可跳转到各模块代码）。</summary>
+    private void DeveloperOptions_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var dlg = new DeveloperOptionsDialog { Owner = this };
+        dlg.ShowDialog();
+    }
+
     /// <summary>点击「注销账号」：弹出确认框，确认后删除账号并关闭设置窗口。</summary>
     private void DeleteAccount_Click(object sender, RoutedEventArgs e)
     {

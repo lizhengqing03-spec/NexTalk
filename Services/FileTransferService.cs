@@ -140,6 +140,7 @@ public class FileTransferService : IDisposable
                 var request = new IncomingFileRequest
                 {
                     TransferId = packet.TransferId ?? Guid.NewGuid().ToString("N"),
+                    MessageId = packet.MessageId,
                     SenderId = packet.SenderId,
                     SenderName = packet.SenderName,
                     SenderNickname = packet.SenderNickname,
@@ -226,10 +227,26 @@ public class FileTransferService : IDisposable
         {
             try { File.Delete(savePath); } catch { }
             FileReceived?.Invoke(request, string.Empty); // 空路径表示校验失败
+            // 校验失败不回 FileAck：让发送方通过连接关闭感知失败，避免误报成功
+            return;
         }
-        else
+
+        FileReceived?.Invoke(request, savePath);
+
+        // 关键：接收成功后必须回 FileAck 给发送方，
+        // 否则发送方会一直等不到确认，误判为「文件发送失败」（实际文件已收到）。
+        try
         {
-            FileReceived?.Invoke(request, savePath);
+            await WriteFrameAsync(stream, new P2PPacket
+            {
+                Type = PacketType.FileAck,
+                SenderId = _currentUser.Id,
+                TransferId = request.TransferId,
+            });
+        }
+        catch
+        {
+            // 连接已断开无法回执，忽略（发送方会因断开而超时退出）
         }
     }
 
@@ -239,8 +256,9 @@ public class FileTransferService : IDisposable
     /// 向指定好友发送文件。连接接收方的文件端口，完成请求→分块→结束→确认全流程。
     /// </summary>
     /// <param name="quiet">为 true 时抑制发送完成/拒绝等事件（离线补发时由上层统一提示）</param>
+    /// <param name="messageId">该文件消息在数据库中的主键 ID，随请求带给接收方（用于撤回/删除定位）</param>
     /// <returns>是否成功完成发送（收到 FileAck）。</returns>
-    public async Task<bool> SendFileAsync(string targetIp, int targetPort, string filePath, string? fileName = null, bool quiet = false)
+    public async Task<bool> SendFileAsync(string targetIp, int targetPort, string filePath, string? fileName = null, bool quiet = false, long messageId = 0)
     {
         string transferId = Guid.NewGuid().ToString("N");
         FileInfo info = new FileInfo(filePath);
@@ -254,7 +272,14 @@ public class FileTransferService : IDisposable
         }
 
         using var client = new TcpClient();
-        await client.ConnectAsync(targetIp, targetPort);
+        try
+        {
+            await client.ConnectAsync(targetIp, targetPort);
+        }
+        catch (Exception ex)
+        {
+            throw new IOException($"无法连接对方文件端口 {targetIp}:{targetPort}（{ex.Message}）。请确认双方在同一局域网且防火墙未拦截该端口。", ex);
+        }
         NetworkStream stream = client.GetStream();
 
         // 1. 发 FileRequest
@@ -265,23 +290,29 @@ public class FileTransferService : IDisposable
             SenderName = _currentUser.Username,
             SenderNickname = _currentUser.Nickname,
             TransferId = transferId,
+            MessageId = messageId,
             FileName = name,
             FileSize = size,
             FileHash = hash,
         });
 
         // 2. 等对方回复：FileAccept 表示同意（开始分块发送），FileDecline 表示拒绝
-        P2PPacket? reply = await ReadFrameAsync(stream);
+        P2PPacket? reply;
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+        {
+            try { reply = await ReadFrameAsync(stream, cts.Token); }
+            catch (OperationCanceledException) { throw new IOException("等待对方接收确认超时"); }
+        }
         if (reply == null)
-            return false; // 连接断开
+            throw new IOException("对方在接收文件前断开了连接");
 
         if (reply.Type == PacketType.FileDecline)
         {
             if (!quiet) FileDeclined?.Invoke(transferId);
-            return false;
+            throw new IOException("对方拒绝了本次文件接收");
         }
         if (reply.Type != PacketType.FileAccept)
-            return false; // 收到异常回复，放弃
+            throw new IOException("收到异常回复，文件接收被中止");
 
         // 3. 分块发送
         byte[] buffer = new byte[ChunkSize];
@@ -308,12 +339,21 @@ public class FileTransferService : IDisposable
             TransferId = transferId,
         });
 
-        // 5. 等 FileAck
-        P2PPacket? ack = await ReadFrameAsync(stream);
+        // 5. 等 FileAck（给 60 秒超时，避免对方卡死时无限挂起）
+        P2PPacket? ack;
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
+        {
+            try { ack = await ReadFrameAsync(stream, cts.Token); }
+            catch (OperationCanceledException) { throw new IOException("等待对方接收回执超时（文件可能未完整到达）"); }
+        }
         bool ok = ack?.Type == PacketType.FileAck;
         if (ok)
         {
             if (!quiet) FileSent?.Invoke(transferId);
+        }
+        else
+        {
+            throw new IOException("未收到对方的接收回执，文件可能未完整到达");
         }
         return ok;
     }
@@ -325,7 +365,7 @@ public class FileTransferService : IDisposable
     /// 文件被复制到暂存目录，并记录目标好友 ID 与文件名；好友上线后自动补发。
     /// </summary>
     /// <returns>是否成功加入队列。</returns>
-    public bool QueueOfflineFile(int friendId, string filePath)
+    public bool QueueOfflineFile(int friendId, string filePath, long messageId = 0)
     {
         try
         {
@@ -341,6 +381,7 @@ public class FileTransferService : IDisposable
             var pending = new PendingFile
             {
                 FriendId = friendId,
+                MessageId = messageId,
                 FileName = fileName,
                 StagedPath = stagedPath,
                 QueuedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
@@ -393,7 +434,7 @@ public class FileTransferService : IDisposable
 
                 try
                 {
-                    bool ok = await SendFileAsync(friendIp, friendFilePort, pending.StagedPath, pending.FileName, quiet: true);
+                    bool ok = await SendFileAsync(friendIp, friendFilePort, pending.StagedPath, pending.FileName, quiet: true, messageId: pending.MessageId);
 
                     if (ok)
                     {
@@ -478,10 +519,10 @@ public class FileTransferService : IDisposable
 
     // ======================= 帧读写（长度前缀） =======================
 
-    private static async Task<P2PPacket?> ReadFrameAsync(NetworkStream stream)
+    private static async Task<P2PPacket?> ReadFrameAsync(NetworkStream stream, CancellationToken token = default)
     {
         byte[] lenBuf = new byte[4];
-        int read = await stream.ReadAsync(lenBuf, 0, 4);
+        int read = await stream.ReadAsync(lenBuf, 0, 4, token);
         if (read < 4) return null;
 
         int length = (lenBuf[0] << 24) | (lenBuf[1] << 16) | (lenBuf[2] << 8) | lenBuf[3];
@@ -491,7 +532,7 @@ public class FileTransferService : IDisposable
         int offset = 0;
         while (offset < length)
         {
-            int n = await stream.ReadAsync(data, offset, length - offset);
+            int n = await stream.ReadAsync(data, offset, length - offset, token);
             if (n <= 0) return null;
             offset += n;
         }
@@ -520,6 +561,9 @@ public class FileTransferService : IDisposable
     {
         /// <summary>目标好友用户 ID</summary>
         public int FriendId { get; set; }
+
+        /// <summary>该文件消息在数据库中的主键 ID（补发时带给接收方，用于撤回/删除定位）</summary>
+        public long MessageId { get; set; }
 
         /// <summary>原始文件名</summary>
         public string FileName { get; set; } = string.Empty;

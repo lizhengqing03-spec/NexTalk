@@ -9,6 +9,9 @@ public class IncomingFileRequest
     /// <summary>传输会话 ID（唯一标识）</summary>
     public string TransferId { get; set; } = string.Empty;
 
+    /// <summary>对应的文件消息在数据库中的主键 ID（用于撤回/删除定位）</summary>
+    public long MessageId { get; set; }
+
     /// <summary>发送方用户 ID</summary>
     public int SenderId { get; set; }
 

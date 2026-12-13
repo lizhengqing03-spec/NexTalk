@@ -633,7 +633,8 @@ public class Database
     /// 持久化一条文件消息（发送文件时调用）。
     /// 文件消息的 content 存一段 JSON，记录文件名/大小/本地路径，供聊天窗口渲染文件卡片。
     /// </summary>
-    public static void SaveFileMessage(int senderId, int receiverId, string fileName, long fileSize, string filePath)
+    /// <returns>新消息的自增主键 ID（用于后续撤回/删除定位）。</returns>
+    public static long SaveFileMessage(int senderId, int receiverId, string fileName, long fileSize, string filePath)
     {
         // 用 JSON 封装文件元信息，作为 content 存储，避免改动表结构
         var payload = new
@@ -644,7 +645,7 @@ public class Database
             filePath
         };
         string content = JsonSerializer.Serialize(payload);
-        SaveMessage(senderId, receiverId, content);
+        return SaveMessage(senderId, receiverId, content);
     }
 
     /// <summary>

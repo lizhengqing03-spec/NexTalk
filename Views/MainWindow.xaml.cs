@@ -108,6 +108,8 @@ public partial class MainWindow : Window
         try
         {
             _p2p.Start(user);
+            // 端口分配完成后，把实际监听端口写回数据库，便于查询与排查
+            Database.UpdateListenPort(user.Id, _p2p.ListenPort);
         }
         catch (Exception ex)
         {
@@ -388,9 +390,10 @@ public partial class MainWindow : Window
     {
         // 标记为「退出登录」，避免拦截 Closing 时误弹确认框
         _isLoggingOut = true;
-        // 停止 P2P 服务并关闭主窗口（App 会回到登录窗口）
+        // 停止 P2P 服务，并把端口清零（下线后不再监听）
         _p2p.Stop();
         _fileTransfer.Stop();
+        try { Database.UpdateListenPort(_currentUser.Id, 0); } catch { /* 忽略清零失败 */ }
         Close();
     }
 
@@ -1500,7 +1503,53 @@ public partial class MainWindow : Window
 
         stack.Children.Add(card);
         outer.Child = stack;
+
+        // 记住消息 ID（用于撤回/删除时精确定位），并挂右键菜单（与文本消息一致）
+        outer.Tag = msg.Id;
+        outer.ContextMenu = BuildFileMessageContextMenu(msg);
+
         MessagePanel.Children.Add(outer);
+    }
+
+    /// <summary>
+    /// 为一条文件消息构建右键菜单。
+    /// 「打开」始终出现；「撤回」仅在「本人发送 + 发出未超过 2 分钟」时出现；「删除」始终出现。
+    /// </summary>
+    private ContextMenu BuildFileMessageContextMenu(ChatMessage msg)
+    {
+        var menu = new ContextMenu();
+
+        // 打开项：打开本地的文件
+        var open = new MenuItem { Header = "打开" };
+        open.Click += (s, e) => OpenFileCard(msg.FilePath, msg.FileName);
+        menu.Items.Add(open);
+
+        // 复制文件名
+        var copyName = new MenuItem { Header = "复制文件名" };
+        copyName.Click += (s, e) =>
+        {
+            if (!string.IsNullOrEmpty(msg.FileName))
+            {
+                System.Windows.Clipboard.SetText(msg.FileName);
+                ShowToast("已复制");
+            }
+        };
+        menu.Items.Add(copyName);
+
+        // 撤回项：仅本人消息，且未超过 2 分钟
+        if (msg.IsFromMe && (DateTime.Now - msg.SentAt).TotalMinutes < 2)
+        {
+            var recall = new MenuItem { Header = "撤回" };
+            recall.Click += (s, e) => RecallMessage(msg);
+            menu.Items.Add(recall);
+        }
+
+        // 删除项：始终可用（仅自己不可见）
+        var delete = new MenuItem { Header = "删除" };
+        delete.Click += (s, e) => DeleteMessage(msg);
+        menu.Items.Add(delete);
+
+        return menu;
     }
 
     /// <summary>点击文件卡片：打开本地文件（若存在）。</summary>
@@ -1785,9 +1834,23 @@ public partial class MainWindow : Window
         string fileName = System.IO.Path.GetFileName(filePath);
         long fileSize = new System.IO.FileInfo(filePath).Length;
 
+        // 先落库拿到自增 ID（用于右键撤回/删除精确定位），再显示卡片、再点对点发送。
+        // 与文字消息一致：由发送方存库，接收方不重复存（双方共享同一份数据库）。
+        long fileMessageId = 0;
+        try
+        {
+            fileMessageId = Database.SaveFileMessage(
+                _currentUser.Id, _activeFriend.UserId, fileName, fileSize, filePath);
+        }
+        catch
+        {
+            // 存库失败不阻断发送（仅影响撤回/删除能力）
+        }
+
         // 立即像发消息一样，在聊天窗口显示「我发的文件」卡片
         AddFileMessageBubble(new ChatMessage
         {
+            Id = fileMessageId,
             SenderId = _currentUser.Id,
             ReceiverId = _activeFriend.UserId,
             Type = MessageType.File,
@@ -1806,7 +1869,7 @@ public partial class MainWindow : Window
             // 对方离线：暂存到待发队列，对方上线后自动补发
             if (!_activeFriend.IsOnline)
             {
-                bool queued = _fileTransfer.QueueOfflineFile(_activeFriend.UserId, filePath);
+                bool queued = _fileTransfer.QueueOfflineFile(_activeFriend.UserId, filePath, fileMessageId);
                 if (!queued)
                 {
                     MessageBox.Show("文件暂存失败，请重试", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -1815,18 +1878,31 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // 对方在线：直接点对点发送
-            int targetFilePort = _activeFriend.Friend.FilePort;
-            string targetIp = _activeFriend.Friend.IpAddress;
+            // 对方在线：直接点对点发送。
+            // 关键：优先从 P2P 服务取「最新」网络信息（IP + 文件端口），
+            // 而不是用 _activeFriend.Friend（该对象只在好友首次上线时同步一次，
+            // 若首次广播时好友的文件端口尚未就绪，会一直是 0，导致发送失败却无提示）。
+            var latest = _p2p.GetOnlineFriend(_activeFriend.UserId);
+            string targetIp = latest?.IpAddress ?? _activeFriend.Friend.IpAddress;
+            int targetFilePort = latest?.FilePort ?? 0;
+            if (targetFilePort <= 0)
+                targetFilePort = _activeFriend.Friend.FilePort;
 
             if (targetFilePort <= 0 || string.IsNullOrEmpty(targetIp))
             {
                 // 在线但拿不到网络信息，退回暂存
-                _fileTransfer.QueueOfflineFile(_activeFriend.UserId, filePath);
+                _fileTransfer.QueueOfflineFile(_activeFriend.UserId, filePath, fileMessageId);
                 return;
             }
 
-            await _fileTransfer.SendFileAsync(targetIp, targetFilePort, filePath, fileName);
+            bool ok = await _fileTransfer.SendFileAsync(
+                targetIp, targetFilePort, filePath, fileName, messageId: fileMessageId);
+            if (!ok)
+            {
+                MessageBox.Show("文件发送失败，请确认对方网络正常后重试", "发送失败",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
         }
         catch (Exception ex)
         {
@@ -1849,15 +1925,29 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // 保存一条文件消息到数据库（双方共享库，历史记录里可见）
-            Database.SaveFileMessage(
-                request.SenderId, _currentUser.Id, request.FileName, request.FileSize, savePath);
+            // 注意：不在这里重复存库。文件消息已由发送方存库（双方共享同一份数据库），
+            // 接收方若再次存库会出现两条重复的文件卡片。这里直接沿用请求里的消息 ID。
+            long fileMessageId = request.MessageId;
+            if (fileMessageId <= 0)
+            {
+                // 兜底：发送方存库失败（未带 ID）时，接收方自己补一条，保证撤回/删除可用
+                try
+                {
+                    fileMessageId = Database.SaveFileMessage(
+                        request.SenderId, _currentUser.Id, request.FileName, request.FileSize, savePath);
+                }
+                catch
+                {
+                    // 存库失败不阻断显示
+                }
+            }
 
             // 若当前正与该发送者聊天，实时显示文件卡片
             if (_activeFriend?.UserId == request.SenderId)
             {
                 AddFileMessageBubble(new ChatMessage
                 {
+                    Id = fileMessageId,
                     SenderId = request.SenderId,
                     ReceiverId = _currentUser.Id,
                     Type = MessageType.File,

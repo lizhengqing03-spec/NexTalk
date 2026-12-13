@@ -106,7 +106,8 @@
                 </Border>
 
                 <!-- ===== 右侧内容区 ===== -->
-                <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <Grid Grid.Column="1">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="28,24,28,24">
                         <!-- 头像行 -->
                         <StackPanel Orientation="Horizontal">
@@ -215,7 +216,16 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
-                </ScrollViewer>
+                    </ScrollViewer>
+
+                    <!-- 右下角「开发者选项」小字 -->
+                    <TextBlock Text="开发者选项" FontSize="11"
+                               Foreground="{StaticResource Brush.TextMuted}"
+                               Cursor="Hand"
+                               HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                               Margin="0,0,16,10"
+                               MouseLeftButtonDown="DeveloperOptions_Click" />
+                </Grid>
             </Grid>
         </Grid>
     </Border>
