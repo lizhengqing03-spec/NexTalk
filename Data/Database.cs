@@ -763,11 +763,17 @@ public class Database
         cmd.ExecuteNonQuery();
     }
 
-    /// <summary>删除两个用户之间的全部聊天记录（双向）。</summary>
+    /// <summary>
+    /// 删除 userA 与 userB 之间的全部聊天记录（仅对 userA 本人隐藏，对方 userB 仍可见）。
+    /// 通过软删除标记实现：userA 是发送者的消息标记 deleted_by_sender，
+    /// userA 是接收者的消息标记 deleted_by_receiver，数据库记录保留不物理删除。
+    /// </summary>
     public static void DeleteMessagesBetween(int userA, int userB)
     {
         const string sql = @"
-            DELETE FROM messages
+            UPDATE messages
+            SET deleted_by_sender = CASE WHEN sender_id = @a THEN 1 ELSE deleted_by_sender END,
+                deleted_by_receiver = CASE WHEN receiver_id = @a THEN 1 ELSE deleted_by_receiver END
             WHERE (sender_id = @a AND receiver_id = @b)
                OR (sender_id = @b AND receiver_id = @a);";
 

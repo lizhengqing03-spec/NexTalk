@@ -1834,6 +1834,15 @@ public partial class MainWindow : Window
         string fileName = System.IO.Path.GetFileName(filePath);
         long fileSize = new System.IO.FileInfo(filePath).Length;
 
+        // 文件大小校验：超过 20MB 不允许发送（在落库前拦截，避免产生空记录）
+        const long MaxFileSize = 20L * 1024 * 1024; // 20 MB
+        if (fileSize > MaxFileSize)
+        {
+            MessageBox.Show("文件过大，无法发送", "提示",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         // 先落库拿到自增 ID（用于右键撤回/删除精确定位），再显示卡片、再点对点发送。
         // 与文字消息一致：由发送方存库，接收方不重复存（双方共享同一份数据库）。
         long fileMessageId = 0;
@@ -1866,42 +1875,37 @@ public partial class MainWindow : Window
 
         try
         {
-            // 对方离线：暂存到待发队列，对方上线后自动补发
-            if (!_activeFriend.IsOnline)
-            {
-                bool queued = _fileTransfer.QueueOfflineFile(_activeFriend.UserId, filePath, fileMessageId);
-                if (!queued)
-                {
-                    MessageBox.Show("文件暂存失败，请重试", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
-                // 暂存成功不弹窗打扰用户，卡片已显示在聊天窗口
-                return;
-            }
-
-            // 对方在线：直接点对点发送。
-            // 关键：优先从 P2P 服务取「最新」网络信息（IP + 文件端口），
-            // 而不是用 _activeFriend.Friend（该对象只在好友首次上线时同步一次，
-            // 若首次广播时好友的文件端口尚未就绪，会一直是 0，导致发送失败却无提示）。
+            // 目标网络信息，按优先级取：
+            //   1. 手动配置（用户在设置里填写的 IP/端口，广播发现不到时用）
+            //   2. 广播发现的最新信息（GetOnlineFriend）
+            //   3. 好友对象缓存的信息（_activeFriend.Friend）
+            var manual = ManualPeerConfig.Get(_activeFriend.UserId);
             var latest = _p2p.GetOnlineFriend(_activeFriend.UserId);
-            string targetIp = latest?.IpAddress ?? _activeFriend.Friend.IpAddress;
-            int targetFilePort = latest?.FilePort ?? 0;
+            string targetIp = manual?.IpAddress ?? latest?.IpAddress ?? _activeFriend.Friend.IpAddress;
+            int targetFilePort = manual?.FilePort ?? latest?.FilePort ?? 0;
             if (targetFilePort <= 0)
                 targetFilePort = _activeFriend.Friend.FilePort;
 
-            if (targetFilePort <= 0 || string.IsNullOrEmpty(targetIp))
+            // 有可用地址就直连（无论对方是否被广播发现在线，手动配置时离线也要尝试）
+            bool hasAddress = targetFilePort > 0 && !string.IsNullOrEmpty(targetIp);
+            if (hasAddress)
             {
-                // 在线但拿不到网络信息，退回暂存
-                _fileTransfer.QueueOfflineFile(_activeFriend.UserId, filePath, fileMessageId);
+                bool ok = await _fileTransfer.SendFileAsync(
+                    targetIp, targetFilePort, filePath, fileName, messageId: fileMessageId);
+                if (!ok)
+                {
+                    MessageBox.Show("文件发送失败，请确认对方网络正常后重试", "发送失败",
+                        MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
                 return;
             }
 
-            bool ok = await _fileTransfer.SendFileAsync(
-                targetIp, targetFilePort, filePath, fileName, messageId: fileMessageId);
-            if (!ok)
+            // 无可用地址：对方离线，暂存到待发队列，对方上线后自动补发
+            bool queued = _fileTransfer.QueueOfflineFile(_activeFriend.UserId, filePath, fileMessageId);
+            if (!queued)
             {
-                MessageBox.Show("文件发送失败，请确认对方网络正常后重试", "发送失败",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
+                MessageBox.Show("文件暂存失败，请重试", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
         catch (Exception ex)

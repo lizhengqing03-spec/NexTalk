@@ -27,6 +27,10 @@
     <Content Include="NexTalk_transparent.jpg">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- 邮箱发信配置（含 SMTP 授权码，已被 .gitignore 忽略）：若存在则复制到输出目录 -->
+    <Content Include="mail.config" Condition="Exists('mail.config')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

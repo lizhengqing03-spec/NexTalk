@@ -1,4 +1,7 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Controls;
 using P2PChat.Data;
 using P2PChat.Helpers;
 using P2PChat.Models;
@@ -7,9 +10,9 @@ namespace P2PChat.Views;
 
 /// <summary>
 /// 设置窗口（微信式两列布局）：
-///   左侧 = 菜单栏（账号）；
-///   右侧 = 账号信息（头像可换、昵称/识别码可修改、账号只读）。
-/// 昵称与识别码的修改通过弹窗（PromptDialog）即时保存。
+///   左侧 = 菜单栏（账号与安全、网络连接、注销账号）；
+///   右侧 = 对应内容页。
+/// 网络连接页用于在 UDP 广播无法发现好友时，手动指定好友 IP + 端口直连。
 /// </summary>
 public partial class SettingsWindow : Window
 {
@@ -35,7 +38,207 @@ public partial class SettingsWindow : Window
 
         // 显示当前头像
         RefreshAvatar(user.AvatarPath, user.DisplayName);
+
+        // 加载好友列表到网络连接页
+        LoadNetworkPeers();
+
+        // 默认显示「账号与安全」页
+        ShowPage("account");
     }
+
+    // ======================================================================
+    // 网络连接页：手动配置对端地址
+    // ======================================================================
+
+    /// <summary>网络连接页中每行的数据（一个好友一条）。</summary>
+    public sealed class PeerRowItem : INotifyPropertyChanged
+    {
+        public int UserId { get; set; }
+
+        /// <summary>好友显示名（备注或昵称）。</summary>
+        public string DisplayName { get; set; } = string.Empty;
+
+        /// <summary>用户 ID 提示文本。</summary>
+        public string IdHint => UserId.ToString();
+
+        private string _ipAddress = string.Empty;
+        public string IpAddress
+        {
+            get => _ipAddress;
+            set { if (_ipAddress != value) { _ipAddress = value; OnPropertyChanged(); } }
+        }
+
+        private string _listenPort = string.Empty;
+        public string ListenPort
+        {
+            get => _listenPort;
+            set { if (_listenPort != value) { _listenPort = value; OnPropertyChanged(); } }
+        }
+
+        private string _filePort = string.Empty;
+        public string FilePort
+        {
+            get => _filePort;
+            set { if (_filePort != value) { _filePort = value; OnPropertyChanged(); } }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        private void OnPropertyChanged([CallerMemberName] string? name = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
+    /// <summary>加载好友并回填各自的手动配置（端口未配置时按规则自动计算）。</summary>
+    private void LoadNetworkPeers()
+    {
+        var friends = Database.GetFriends(_user.Id);
+        var rows = new List<PeerRowItem>();
+
+        foreach (var f in friends)
+        {
+            var row = new PeerRowItem
+            {
+                UserId = f.UserId,
+                DisplayName = f.DisplayName
+            };
+
+            var manual = ManualPeerConfig.Get(f.UserId);
+            if (manual != null)
+            {
+                row.IpAddress = manual.IpAddress;
+                row.ListenPort = manual.ListenPort.ToString();
+                row.FilePort = manual.FilePort.ToString();
+            }
+            else
+            {
+                // 未手动配置：IP 留空，端口按用户 ID 规则自动算好，方便用户直接保存
+                row.ListenPort = ManualPeerConfig.CalculateListenPort(f.UserId).ToString();
+                row.FilePort = ManualPeerConfig.CalculateFilePort(f.UserId).ToString();
+            }
+
+            rows.Add(row);
+        }
+
+        PeerList.ItemsSource = rows;
+        NoFriendHint.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>把好友某行的输入保存为手动配置；清空 IP 则等同删除。</summary>
+    private void SavePeerConfiguration(PeerRowItem row)
+    {
+        string ip = (row.IpAddress ?? "").Trim();
+
+        // IP 为空：清除配置
+        if (string.IsNullOrEmpty(ip))
+        {
+            ManualPeerConfig.Remove(row.UserId);
+            System.Windows.MessageBox.Show($"已清除「{row.DisplayName}」的手动连接配置。", "提示",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        // 校验 IP 格式
+        if (!System.Net.IPAddress.TryParse(ip, out _))
+        {
+            System.Windows.MessageBox.Show("IP 地址格式不正确，请填写如 192.168.1.100 的局域网地址。", "提示",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // 校验端口
+        if (!int.TryParse(row.ListenPort, out int listenPort) || listenPort <= 0 || listenPort > 65535)
+        {
+            System.Windows.MessageBox.Show("消息端口必须为 1~65535 之间的数字。", "提示",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (!int.TryParse(row.FilePort, out int filePort) || filePort <= 0 || filePort > 65535)
+        {
+            System.Windows.MessageBox.Show("文件端口必须为 1~65535 之间的数字。", "提示",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        ManualPeerConfig.Set(row.UserId, ip, listenPort, filePort);
+        System.Windows.MessageBox.Show($"已保存「{row.DisplayName}」的手动连接配置：\nIP {ip}，消息端口 {listenPort}，文件端口 {filePort}。\n下次与该好友通信时将优先使用此地址。", "提示",
+            MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>点击菜单「账号与安全」：切换到账号页。</summary>
+    private void MenuAccount_Click(object sender, RoutedEventArgs e)
+    {
+        ShowPage("account");
+    }
+
+    /// <summary>点击菜单「网络连接」：切换到网络连接页。</summary>
+    private void MenuNetwork_Click(object sender, RoutedEventArgs e)
+    {
+        ShowPage("network");
+    }
+
+    /// <summary>点击保存某个好友的配置。</summary>
+    private void SavePeer_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is int userId)
+        {
+            var row = FindPeerRow(userId);
+            if (row != null) SavePeerConfiguration(row);
+        }
+    }
+
+    /// <summary>点击清除某个好友的配置。</summary>
+    private void ClearPeer_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is int userId)
+        {
+            ManualPeerConfig.Remove(userId);
+            var row = FindPeerRow(userId);
+            if (row != null)
+            {
+                // 清空输入的 IP，端口回归自动计算值
+                row.IpAddress = string.Empty;
+                row.ListenPort = ManualPeerConfig.CalculateListenPort(userId).ToString();
+                row.FilePort = ManualPeerConfig.CalculateFilePort(userId).ToString();
+            }
+            System.Windows.MessageBox.Show("已清除该好友的手动连接配置。", "提示",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    /// <summary>按用户 ID 在列表中查找对应行。</summary>
+    private PeerRowItem? FindPeerRow(int userId)
+    {
+        if (PeerList.ItemsSource is System.Collections.IEnumerable items)
+        {
+            foreach (var obj in items)
+            {
+                if (obj is PeerRowItem row && row.UserId == userId) return row;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>切换右侧内容页。</summary>
+    private void ShowPage(string page)
+    {
+        bool showAccount = page == "account";
+        AccountPage.Visibility = showAccount ? Visibility.Visible : Visibility.Collapsed;
+        NetworkPage.Visibility = showAccount ? Visibility.Collapsed : Visibility.Visible;
+
+        // 高亮菜单项（通过 template 里的 Border 背景切换）
+        SetMenuHighlight(MenuAccountBtn, showAccount);
+        SetMenuHighlight(MenuNetworkBtn, !showAccount);
+    }
+
+    /// <summary>切换菜单项高亮：选中项用 BgSelected + Accent 前景，其余透明 + TextSecondary。</summary>
+    private void SetMenuHighlight(System.Windows.Controls.Button btn, bool selected)
+    {
+        if (btn.Content is TextBlock tb)
+        {
+            tb.Foreground = (System.Windows.Media.Brush)FindResource(selected ? "Brush.Accent" : "Brush.TextSecondary");
+            tb.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+    }
+
 
     /// <summary>
     /// 邮箱脱敏：保留前两位 + 中间等长星号 + 后缀 .com。

@@ -1,0 +1,9 @@
+# 邮箱发信配置示例
+# 复制本文件为 mail.config，并填入你自己的发信邮箱与 SMTP 授权码。
+# mail.config 已被 .gitignore 忽略，不会提交到版本库，请妥善保管。
+
+# 发信邮箱账号（QQ 邮箱）
+SenderEmail=your_email@qq.com
+
+# 发信邮箱的 SMTP 授权码（非登录密码，在 QQ 邮箱「设置-账户-POP3/SMTP服务」中生成）
+SenderAuthCode=your_smtp_auth_code

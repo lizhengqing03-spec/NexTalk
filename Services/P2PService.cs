@@ -365,16 +365,23 @@ public class P2PService : IDisposable
     /// <summary>
     /// 主动连接一个好友（建立点对点 TCP 连接）。
     /// 连接建立后缓存，后续消息复用该连接。
+    /// 若该好友存在「手动连接配置」，优先使用手动配置的 IP/端口（覆盖广播发现的值）。
     /// </summary>
     private TcpClient? GetOrCreateConnection(Friend friend)
     {
         if (_connections.TryGetValue(friend.UserId, out var existing) && existing.Connected)
             return existing;
 
+        // 手动配置优先：广播发现不到对方时，用用户手动填写的 IP/端口连接
+        var manual = ManualPeerConfig.Get(friend.UserId);
+        string targetIp = manual?.IpAddress ?? friend.IpAddress;
+        int targetPort = manual?.ListenPort ?? 0;
+        if (targetPort <= 0) targetPort = friend.ListenPort;
+
         var client = new TcpClient();
         try
         {
-            client.Connect(friend.IpAddress, friend.ListenPort);
+            client.Connect(targetIp, targetPort);
             _connections[friend.UserId] = client;
             FriendConnected?.Invoke(friend);
             return client;

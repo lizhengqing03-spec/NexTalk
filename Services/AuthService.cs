@@ -25,7 +25,7 @@ public static class AuthService
         if (string.IsNullOrWhiteSpace(email))
             return "请填写邮箱";
 
-        // 密码格式校验（数据层独立校验，结果供界面做红色描边提示）
+        // 密码格式校验（服务层统一校验，结果供界面做红色描边提示）
         string? pwdError = ValidatePasswordFormat(password);
         if (pwdError != null)
             return pwdError;

@@ -68,7 +68,7 @@
                         <!-- 账号与安全（当前选中高亮） -->
                         <Button x:Name="MenuAccountBtn" Height="40" Margin="8,0"
                                 HorizontalContentAlignment="Left" Padding="16,0"
-                                Cursor="Hand">
+                                Cursor="Hand" Click="MenuAccount_Click">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="bd" Background="{StaticResource Brush.BgSelected}"
@@ -79,6 +79,28 @@
                             </Button.Template>
                             <TextBlock Text="账号与安全" FontSize="14"
                                        Foreground="{StaticResource Brush.Accent}" FontWeight="SemiBold" />
+                        </Button>
+
+                        <!-- 网络连接 -->
+                        <Button x:Name="MenuNetworkBtn" Height="40" Margin="8,8,8,0"
+                                HorizontalContentAlignment="Left" Padding="16,0"
+                                Cursor="Hand"
+                                Click="MenuNetwork_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="bd" Background="Transparent"
+                                            CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="{StaticResource Brush.BgHover}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <TextBlock Text="网络连接" FontSize="14"
+                                       Foreground="{StaticResource Brush.TextSecondary}" />
                         </Button>
 
                         <!-- 注销账号 -->
@@ -107,7 +129,7 @@
 
                 <!-- ===== 右侧内容区 ===== -->
                 <Grid Grid.Column="1">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer x:Name="AccountPage" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="28,24,28,24">
                         <!-- 头像行 -->
                         <StackPanel Orientation="Horizontal">
@@ -216,6 +238,129 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- ===== 网络连接页（手动配置对端地址） ===== -->
+                    <ScrollViewer x:Name="NetworkPage" VerticalScrollBarVisibility="Auto"
+                                  Visibility="Collapsed">
+                        <StackPanel Margin="28,24,28,24">
+                            <TextBlock Text="网络连接" FontSize="18" FontWeight="SemiBold"
+                                       Foreground="{StaticResource Brush.TextPrimary}" />
+                            <TextBlock Text="仅在好友无法被自动发现（搜不到、连不上）时才需要在此配置。能和好友正常聊天的话，无需任何配置，直接忽略本页即可。"
+                                       FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0"
+                                       Foreground="{StaticResource Brush.TextMuted}" />
+                            <TextBlock Text="配置方法：填写「对方 IP」即可，消息端口与文件端口会自动按规则计算，无需手动填写。"
+                                       FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                                       Foreground="{StaticResource Brush.TextMuted}" />
+
+                            <!-- 好友配置列表（动态生成） -->
+                            <ItemsControl x:Name="PeerList" Margin="0,18,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{StaticResource Brush.BgPanel}" CornerRadius="10"
+                                                BorderBrush="{StaticResource Brush.Border}" BorderThickness="1"
+                                                Margin="0,0,0,12" Padding="16,14">
+                                            <StackPanel>
+                                                <!-- 好友名 + 用户ID -->
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource Brush.TextPrimary}"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding IdHint, StringFormat='（用户ID：{0}）'}" FontSize="12"
+                                                               Foreground="{StaticResource Brush.TextMuted}"
+                                                               VerticalAlignment="Center" Margin="8,1,0,0" />
+                                                </StackPanel>
+
+                                                <!-- IP 输入 -->
+                                                <Grid Margin="0,12,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="70" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="对方 IP" FontSize="13"
+                                                               Foreground="{StaticResource Brush.TextSecondary}"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBox Grid.Column="1" Style="{StaticResource DarkTextBox}"
+                                                             Text="{Binding IpAddress, UpdateSourceTrigger=PropertyChanged}"
+                                                             Height="34" FontSize="13" Padding="8,0" />
+                                                </Grid>
+
+                                                <!-- 端口（自动算，可改） -->
+                                                <Grid Margin="0,10,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="70" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="14" />
+                                                        <ColumnDefinition Width="70" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="消息端口" FontSize="13"
+                                                               Foreground="{StaticResource Brush.TextSecondary}"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBox Grid.Column="1" Style="{StaticResource DarkTextBox}"
+                                                             Text="{Binding ListenPort, UpdateSourceTrigger=PropertyChanged}"
+                                                             Height="34" FontSize="13" Padding="8,0" />
+                                                    <TextBlock Grid.Column="3" Text="文件端口" FontSize="13"
+                                                               Foreground="{StaticResource Brush.TextSecondary}"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBox Grid.Column="4" Style="{StaticResource DarkTextBox}"
+                                                             Text="{Binding FilePort, UpdateSourceTrigger=PropertyChanged}"
+                                                             Height="34" FontSize="13" Padding="8,0" />
+                                                </Grid>
+
+                                                <!-- 操作：保存 / 删除 -->
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                                                    <Button Height="30" MinWidth="76" Margin="0,0,8,0"
+                                                            Cursor="Hand" Click="ClearPeer_Click"
+                                                            Tag="{Binding UserId}">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="bd" Background="{StaticResource Brush.BgPanel}" CornerRadius="6"
+                                                                        BorderBrush="{StaticResource Brush.Border}" BorderThickness="1">
+                                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="bd" Property="Background" Value="{StaticResource Brush.BgHover}" />
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                        <TextBlock Text="清除配置" FontSize="12" TextAlignment="Center"
+                                                                   VerticalAlignment="Center"
+                                                                   Foreground="{StaticResource Brush.TextPrimary}" />
+                                                    </Button>
+                                                    <Button Height="30" MinWidth="64"
+                                                            Cursor="Hand" Click="SavePeer_Click"
+                                                            Tag="{Binding UserId}">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="bd" Background="{StaticResource Brush.Accent}" CornerRadius="6">
+                                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="bd" Property="Opacity" Value="0.85" />
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                        <TextBlock Text="保存" FontSize="12" TextAlignment="Center"
+                                                                   VerticalAlignment="Center" Foreground="White" />
+                                                    </Button>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- 无好友提示 -->
+                            <TextBlock x:Name="NoFriendHint" Text="暂无好友，请先在主页添加好友。"
+                                       FontSize="13" Foreground="{StaticResource Brush.TextMuted}"
+                                       HorizontalAlignment="Center" Margin="0,20,0,0"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
                     </ScrollViewer>
 
                     <!-- 右下角「开发者选项」小字 -->
